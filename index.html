@@ -1,0 +1,91 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>G0832 - Glacier Alembic</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="game-container">
+    <header>
+      <div>
+        <p class="tag">EXPEDITION G0832</p>
+        <h1>GLACIER <span>ALEMBIC</span></h1>
+      </div>
+      <div class="header-buttons">
+        <button id="soundBtn">SOUND ON</button>
+        <button id="pauseBtn">PAUSE</button>
+      </div>
+    </header>
+
+    <section class="game-area">
+      <canvas id="gameCanvas" width="960" height="600"></canvas>
+
+      <div id="startScreen" class="overlay">
+        <div class="menu">
+          <p class="tag">A FROZEN STEALTH ADVENTURE</p>
+          <h2>THE LAST<br><span>ELIXIR</span></h2>
+          <p>Explore frozen lands, collect vapor, operate ancient alchemy machines and escape the glacier.</p>
+          <button id="startBtn" class="main-btn">START GAME</button>
+          <p class="small">20 LEVELS · 4 VAPOR TYPES · ENDLESS ADVENTURE</p>
+        </div>
+      </div>
+
+      <div id="pauseScreen" class="overlay hidden">
+        <div class="menu">
+          <h2>GAME <span>PAUSED</span></h2>
+          <button id="resumeBtn" class="main-btn">RESUME</button>
+          <button id="restartBtn" class="secondary-btn">RESTART LEVEL</button>
+        </div>
+      </div>
+
+      <div id="resultScreen" class="overlay hidden">
+        <div class="menu">
+          <p class="tag" id="resultTag">LEVEL COMPLETE</p>
+          <h2 id="resultTitle">ELIXIR <span>CREATED!</span></h2>
+          <p id="resultText">Your journey continues.</p>
+          <button id="nextBtn" class="main-btn">NEXT LEVEL</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard">
+      <div class="stat">
+        <small>LEVEL</small>
+        <strong id="levelDisplay">01 / 20</strong>
+        <span id="levelName">Frostline Approach</span>
+      </div>
+      <div class="stat">
+        <small>VAPOR</small>
+        <strong id="vaporDisplay">0 / 3</strong>
+        <span>Collected fractions</span>
+      </div>
+      <div class="stat">
+        <small>ELIXIR</small>
+        <strong id="elixirDisplay">NOT READY</strong>
+        <span id="machineDisplay">Find the alembic</span>
+      </div>
+      <div class="stat">
+        <small>EXPOSURE</small>
+        <div class="bar"><div id="exposureBar"></div></div>
+        <span id="exposureText">Stay hidden</span>
+      </div>
+    </section>
+
+    <section class="controls">
+      <h3>CONTROLS</h3>
+      <span>WASD / ARROWS: Move</span>
+      <span>E: Interact</span>
+      <span>SHIFT: Stealth</span>
+      <span>SPACE: Ice Pulse</span>
+      <span>ESC: Pause</span>
+    </section>
+
+    <footer>G0832 GLACIER RESEARCH DIVISION · SURVIVE THE FROZEN FRONTIER</footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
