@@ -18,8 +18,12 @@
     <header id="hud-overlay" class="hud-overlay hidden" aria-live="polite">
       <div class="hud-group hud-left">
         <div class="hud-badge">
-          <span class="hud-label">STATUS</span>
-          <span id="hud-state" class="hud-value">ACTIVE</span>
+          <span class="hud-label">LEVEL</span>
+          <span id="hud-level" class="hud-value">1 / 5</span>
+        </div>
+        <div class="hud-badge">
+          <span class="hud-label">OBJECTIVE</span>
+          <span id="hud-objective" class="hud-value">0/2 SHARDS</span>
         </div>
         <div class="hud-badge">
           <span class="hud-label">TIME</span>
@@ -72,6 +76,8 @@
       <div>CANVAS: <span id="dbg-size">0x0</span></div>
       <div>DPR: <span id="dbg-dpr">1</span></div>
       <div>STATE: <span id="dbg-state">TITLE</span></div>
+      <div>LEVEL: <span id="dbg-level">1</span></div>
+      <div>OBJ: <span id="dbg-obj">0/2</span></div>
       <div>POS: <span id="dbg-pos">0, 0</span></div>
       <div>STANCE: <span id="dbg-stance">IDLE</span></div>
       <div>VEL: <span id="dbg-vel">0, 0</span></div>
@@ -85,7 +91,7 @@
     <!-- Title / Start Screen Overlay -->
     <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
       <div class="glass-panel">
-        <p class="eyebrow">PHASE 04 &middot; GAME CONTROLS</p>
+        <p class="eyebrow">PHASE 05 &middot; GAME FOUNDATION</p>
         <h1 id="game-title" class="game-title">GLACIER<br>ALEMBIC</h1>
         <p class="game-subtitle">Distill light from ancient frost.</p>
         <div class="panel-actions">
@@ -104,6 +110,42 @@
           <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
           <button id="btn-reset" class="btn btn-secondary" type="button">RESET</button>
           <button id="btn-menu" class="btn btn-ghost" type="button">TITLE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Complete Overlay -->
+    <section id="level-complete-screen" class="overlay-screen hidden" aria-labelledby="lc-title">
+      <div class="glass-panel glass-panel-compact">
+        <p id="lc-eyebrow" class="eyebrow">LEVEL 1 COMPLETE</p>
+        <h2 id="lc-title" class="panel-title">DISTILLED</h2>
+        <p id="lc-subtitle" class="game-subtitle">The next glacier chamber awaits.</p>
+        <div class="panel-actions">
+          <button id="btn-next-level" class="btn btn-primary" type="button">NEXT LEVEL</button>
+          <button id="btn-lc-replay" class="btn btn-ghost" type="button">REPLAY</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Victory Overlay -->
+    <section id="victory-screen" class="overlay-screen hidden" aria-labelledby="vic-title">
+      <div class="glass-panel">
+        <p class="eyebrow">ALL 5 LEVELS COMPLETE</p>
+        <h2 id="vic-title" class="game-title">SANCTUM<br>RESTORED</h2>
+        <p class="game-subtitle">You distilled light through every frozen chamber.</p>
+        <div class="panel-actions">
+          <button id="btn-play-again" class="btn btn-primary" type="button">PLAY AGAIN</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameover-screen" class="overlay-screen hidden" aria-labelledby="go-title">
+      <div class="glass-panel glass-panel-compact">
+        <p class="eyebrow">FROST CONSUMED</p>
+        <h2 id="go-title" class="panel-title">FAILED</h2>
+        <div class="panel-actions">
+          <button id="btn-retry" class="btn btn-primary" type="button">RETRY</button>
         </div>
       </div>
     </section>

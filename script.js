@@ -92,7 +92,180 @@
     TITLE: 'TITLE',
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
+    LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+    GAME_OVER: 'GAME_OVER',
+    VICTORY: 'VICTORY',
   });
+
+  /**
+   * Five-level campaign definitions (normalized to viewport dimensions).
+   */
+  const LEVEL_DEFS = Object.freeze([
+    Object.freeze({
+      id: 1,
+      name: 'Frozen Threshold',
+      subtitle: 'Gather 2 frost shards and distill them at the Alembic.',
+      spawn: { nx: 0.22, ny: 0.85 },
+      lightningDelay: 7.5,
+      shards: [
+        { nx: 0.30, ny: 0.78 },
+        { nx: 0.72, ny: 0.80 },
+      ],
+      pillars: [],
+    }),
+    Object.freeze({
+      id: 2,
+      name: 'Shattered Mirror',
+      subtitle: 'Navigate around ice pillars and gather 3 frost shards.',
+      spawn: { nx: 0.16, ny: 0.86 },
+      lightningDelay: 6.5,
+      shards: [
+        { nx: 0.24, ny: 0.76 },
+        { nx: 0.50, ny: 0.90 },
+        { nx: 0.80, ny: 0.77 },
+      ],
+      pillars: [
+        { nx: 0.33, ny: 0.84, r: 22 },
+        { nx: 0.67, ny: 0.84, r: 22 },
+      ],
+    }),
+    Object.freeze({
+      id: 3,
+      name: 'Cavern of Echoes',
+      subtitle: 'Gather 4 echoing shards across the glacial floor.',
+      spawn: { nx: 0.15, ny: 0.88 },
+      lightningDelay: 5.5,
+      shards: [
+        { nx: 0.22, ny: 0.75 },
+        { nx: 0.42, ny: 0.91 },
+        { nx: 0.64, ny: 0.90 },
+        { nx: 0.82, ny: 0.76 },
+      ],
+      pillars: [
+        { nx: 0.28, ny: 0.83, r: 24 },
+        { nx: 0.50, ny: 0.88, r: 20 },
+        { nx: 0.72, ny: 0.82, r: 24 },
+      ],
+    }),
+    Object.freeze({
+      id: 4,
+      name: 'Tempest Basin',
+      subtitle: 'Brave the lightning storm and collect 5 shards.',
+      spawn: { nx: 0.14, ny: 0.86 },
+      lightningDelay: 4.0,
+      shards: [
+        { nx: 0.20, ny: 0.75 },
+        { nx: 0.36, ny: 0.90 },
+        { nx: 0.50, ny: 0.73 },
+        { nx: 0.66, ny: 0.90 },
+        { nx: 0.83, ny: 0.76 },
+      ],
+      pillars: [
+        { nx: 0.27, ny: 0.84, r: 22 },
+        { nx: 0.42, ny: 0.82, r: 18 },
+        { nx: 0.58, ny: 0.82, r: 18 },
+        { nx: 0.74, ny: 0.84, r: 22 },
+      ],
+    }),
+    Object.freeze({
+      id: 5,
+      name: 'Glacier Alembic Sanctum',
+      subtitle: 'Collect all 6 sanctum shards and complete the distillation.',
+      spawn: { nx: 0.14, ny: 0.88 },
+      lightningDelay: 3.2,
+      shards: [
+        { nx: 0.18, ny: 0.75 },
+        { nx: 0.32, ny: 0.91 },
+        { nx: 0.44, ny: 0.72 },
+        { nx: 0.58, ny: 0.72 },
+        { nx: 0.70, ny: 0.91 },
+        { nx: 0.84, ny: 0.76 },
+      ],
+      pillars: [
+        { nx: 0.26, ny: 0.82, r: 23 },
+        { nx: 0.40, ny: 0.86, r: 19 },
+        { nx: 0.62, ny: 0.86, r: 19 },
+        { nx: 0.76, ny: 0.82, r: 23 },
+      ],
+    }),
+  ]);
+
+  /**
+   * Reusable collision detection & push-out resolution helpers.
+   */
+  const CollisionSystem = Object.freeze({
+    distance(ax, ay, bx, by) {
+      return Math.hypot(bx - ax, by - ay);
+    },
+    clampToBounds(entity, minX, maxX, minY, maxY) {
+      let hit = false;
+      if (entity.x < minX) { entity.x = minX; entity.vx = Math.max(0, entity.vx); hit = true; }
+      if (entity.x > maxX) { entity.x = maxX; entity.vx = Math.min(0, entity.vx); hit = true; }
+      if (entity.y < minY) { entity.y = minY; entity.vy = Math.max(0, entity.vy); hit = true; }
+      if (entity.y > maxY) { entity.y = maxY; entity.vy = Math.min(0, entity.vy); hit = true; }
+      return hit;
+    },
+    resolveCircle(entity, cx, cy, r) {
+      const dx = entity.x - cx;
+      const dy = entity.y - cy;
+      const minDist = r + entity.radius;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < minDist * minDist && dSq > 0.0001) {
+        const d = Math.sqrt(dSq);
+        entity.x = cx + (dx / d) * minDist;
+        entity.y = cy + (dy / d) * minDist;
+        return true;
+      }
+      return false;
+    },
+    resolveEllipse(entity, cx, cy, rx, ry) {
+      const dx = (entity.x - cx) / rx;
+      const dy = (entity.y - cy) / ry;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < 1 && distSq > 0.00001) {
+        const dist = Math.sqrt(distSq);
+        entity.x = cx + (dx / dist) * rx;
+        entity.y = cy + (dy / dist) * ry;
+        return true;
+      }
+      return false;
+    },
+  });
+
+  /**
+   * Tracks per-level objectives: frost shard collection and altar distillation.
+   */
+  class ObjectiveManager {
+    constructor(shardsRequired) {
+      this.reset(shardsRequired);
+    }
+    reset(shardsRequired) {
+      this.shardsRequired = Math.max(1, shardsRequired || 1);
+      this.shardsCollected = 0;
+      this.altarDistilled = false;
+      this.completed = false;
+    }
+    collectShard() {
+      if (this.shardsCollected < this.shardsRequired) {
+        this.shardsCollected += 1;
+      }
+      return this.allShardsCollected();
+    }
+    allShardsCollected() {
+      return this.shardsCollected >= this.shardsRequired;
+    }
+    completeAltar() {
+      if (!this.allShardsCollected()) return false;
+      this.altarDistilled = true;
+      this.completed = true;
+      return true;
+    }
+    getLabel() {
+      if (this.completed) return 'COMPLETE';
+      if (this.allShardsCollected()) return 'DISTILL [E]';
+      return `${this.shardsCollected}/${this.shardsRequired} SHARDS`;
+    }
+  }
 
   /**
    * Deterministic Mulberry32 PRNG so world geometry never jitters or flickers.
@@ -652,6 +825,14 @@
 
       // 8. Drifting Frost Mist Banks
       this._drawMistBanks(ctx, w, h, horizonY, world.mistBanks, t, camX * 0.5, flash);
+
+      // 8b. Level Ice Pillars & Collectible Frost Shards
+      if (world.levelPillars && world.levelPillars.length > 0) {
+        this._drawLevelPillars(ctx, w, h, world.levelPillars, flash);
+      }
+      if (world.levelShards && world.levelShards.length > 0) {
+        this._drawLevelShards(ctx, w, h, world.levelShards, t);
+      }
 
       // 9 & 10. Y-sorted Centerpiece Dais & Player Character (depth feel)
       const daisBaseY = horizonY + (h - horizonY) * 0.31;
@@ -1692,6 +1873,80 @@
       ctx.restore();
     }
 
+    _drawLevelPillars(ctx, w, h, pillars, flash) {
+      ctx.save();
+      for (let i = 0; i < pillars.length; i++) {
+        const p = pillars[i];
+        const px = p.nx * w;
+        const py = p.ny * h;
+        const r = p.r;
+        const ph = r * 2.3;
+
+        // Contact shadow
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + 4, r * 1.15, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Faceted ice pillar
+        ctx.beginPath();
+        ctx.moveTo(px - r * 0.9, py);
+        ctx.lineTo(px - r * 0.5, py - ph * 0.85);
+        ctx.lineTo(px, py - ph);
+        ctx.lineTo(px + r * 0.6, py - ph * 0.78);
+        ctx.lineTo(px + r * 0.9, py);
+        ctx.closePath();
+
+        const g = ctx.createLinearGradient(px, py - ph, px, py);
+        g.addColorStop(0, '#c8f6ff');
+        g.addColorStop(0.45, '#3b9cc2');
+        g.addColorStop(1, '#0d2e4a');
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(218, 250, 255, ${(0.5 + flash * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawLevelShards(ctx, w, h, shards, t) {
+      ctx.save();
+      for (let i = 0; i < shards.length; i++) {
+        const s = shards[i];
+        if (s.collected) continue;
+        const sx = s.nx * w;
+        const sy = s.ny * h + Math.sin(t * 3.2 + i * 1.7) * 5;
+
+        // Ground glow
+        const glow = ctx.createRadialGradient(sx, s.ny * h + 4, 2, sx, s.ny * h + 4, 28);
+        glow.addColorStop(0, 'rgba(114, 240, 255, 0.38)');
+        glow.addColorStop(1, 'rgba(114, 240, 255, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.ellipse(sx, s.ny * h + 4, 28, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Floating crystal diamond
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 14);
+        ctx.lineTo(sx + 8, sy);
+        ctx.lineTo(sx, sy + 14);
+        ctx.lineTo(sx - 8, sy);
+        ctx.closePath();
+        const sg = ctx.createLinearGradient(sx, sy - 14, sx, sy + 14);
+        sg.addColorStop(0, '#ffffff');
+        sg.addColorStop(0.5, '#72f0ff');
+        sg.addColorStop(1, '#e8b86d');
+        ctx.fillStyle = sg;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     _drawIcePulses(ctx, pulses) {
       ctx.save();
       for (let i = 0; i < pulses.length; i++) {
@@ -1975,6 +2230,8 @@
       this._fpsTimer = 0;
       this._fpsFrames = 0;
 
+      this.levelIndex = 0;
+      this.objectives = new ObjectiveManager(LEVEL_DEFS[0].shards.length);
       this.world = this._createInitialWorld();
       this.ui = this._queryUI();
 
@@ -1987,10 +2244,16 @@
       return {
         titleScreen: document.getElementById('title-screen'),
         pauseScreen: document.getElementById('pause-screen'),
+        levelCompleteScreen: document.getElementById('level-complete-screen'),
+        victoryScreen: document.getElementById('victory-screen'),
+        gameoverScreen: document.getElementById('gameover-screen'),
+        lcEyebrow: document.getElementById('lc-eyebrow'),
+        lcSubtitle: document.getElementById('lc-subtitle'),
         hudOverlay: document.getElementById('hud-overlay'),
         controlsHint: document.getElementById('controls-hint'),
         debugOverlay: document.getElementById('debug-overlay'),
-        hudState: document.getElementById('hud-state'),
+        hudLevel: document.getElementById('hud-level'),
+        hudObjective: document.getElementById('hud-objective'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -2003,12 +2266,18 @@
         btnPause: document.getElementById('btn-pause'),
         btnMute: document.getElementById('btn-mute'),
         btnDebug: document.getElementById('btn-debug'),
+        btnNextLevel: document.getElementById('btn-next-level'),
+        btnLcReplay: document.getElementById('btn-lc-replay'),
+        btnPlayAgain: document.getElementById('btn-play-again'),
+        btnRetry: document.getElementById('btn-retry'),
         dbgFps: document.getElementById('dbg-fps'),
         dbgDt: document.getElementById('dbg-dt'),
         dbgTicks: document.getElementById('dbg-ticks'),
         dbgSize: document.getElementById('dbg-size'),
         dbgDpr: document.getElementById('dbg-dpr'),
         dbgState: document.getElementById('dbg-state'),
+        dbgLevel: document.getElementById('dbg-level'),
+        dbgObj: document.getElementById('dbg-obj'),
         dbgPos: document.getElementById('dbg-pos'),
         dbgStance: document.getElementById('dbg-stance'),
         dbgVel: document.getElementById('dbg-vel'),
@@ -2137,6 +2406,8 @@
         dropProgress: 0,
         ripples: [],
         icePulses: [],
+        levelShards: [],
+        levelPillars: [],
         interactBurst: 0,
         interactCount: 0,
         pulseCount: 0,
@@ -2188,7 +2459,7 @@
     }
 
     _bindUI() {
-      const { btnStart, btnResume, btnReset, btnMenu, btnPause, btnMute, btnDebug } = this.ui;
+      const { btnStart, btnResume, btnReset, btnMenu, btnPause, btnMute, btnDebug, btnNextLevel, btnLcReplay, btnPlayAgain, btnRetry } = this.ui;
 
       if (btnStart) {
         btnStart.addEventListener('click', () => {
@@ -2213,6 +2484,18 @@
       }
       if (btnDebug) {
         btnDebug.addEventListener('click', () => this.toggleDebug());
+      }
+      if (btnNextLevel) {
+        btnNextLevel.addEventListener('click', () => this.nextLevel());
+      }
+      if (btnLcReplay) {
+        btnLcReplay.addEventListener('click', () => this.loadLevel(this.levelIndex));
+      }
+      if (btnPlayAgain) {
+        btnPlayAgain.addEventListener('click', () => this.startGame());
+      }
+      if (btnRetry) {
+        btnRetry.addEventListener('click', () => this.loadLevel(this.levelIndex));
       }
     }
 
@@ -2270,19 +2553,40 @@
       this._syncUI();
     }
 
-    startGame() {
-      this.audio.unlock();
+    loadLevel(index) {
+      this.levelIndex = clamp(index, 0, LEVEL_DEFS.length - 1);
+      const def = LEVEL_DEFS[this.levelIndex];
+      this.world = this._createInitialWorld();
+      this.world.levelShards = def.shards.map((s) => ({ nx: s.nx, ny: s.ny, collected: false }));
+      this.world.levelPillars = def.pillars.map((p) => ({ nx: p.nx, ny: p.ny, r: p.r }));
+      this.world.lightning.nextTimer = def.lightningDelay;
+      this.world.player.x = this.renderer.width * def.spawn.nx;
+      this.world.player.y = this.renderer.height * def.spawn.ny;
+      this.objectives.reset(def.shards.length);
       this.playTime = 0;
-      this.world.essence.x = this.renderer.width * 0.5;
-      this.world.essence.y = this.renderer.height * 0.42;
-      this.world.essence.vx = 0;
-      this.world.essence.vy = 0;
-      this.world.essence.trail.length = 0;
+      this.tickCount = 0;
+      this.accumulator = 0;
       this.setState(GameState.PLAYING);
-      this.audio.playChime(523.25, 0.28, 0.06);
+      this.showToast(`LVL ${def.id}: ${def.name.toUpperCase()}`, 1.8);
       if (typeof this.canvas.focus === 'function') {
         this.canvas.focus();
       }
+    }
+
+    nextLevel() {
+      if (this.levelIndex + 1 < LEVEL_DEFS.length) {
+        this.loadLevel(this.levelIndex + 1);
+        this.audio.playChime(587.33, 0.3, 0.06);
+      } else {
+        this.setState(GameState.VICTORY);
+        this.audio.playChime(783.99, 0.45, 0.07);
+      }
+    }
+
+    startGame() {
+      this.audio.unlock();
+      this.loadLevel(0);
+      this.audio.playChime(523.25, 0.28, 0.06);
     }
 
     pauseGame() {
@@ -2323,13 +2627,29 @@
       const h = this.renderer.height;
       const daisX = w * 0.5 + this.world.camera.x * 0.72;
       const daisY = h * CONFIG.HORIZON_RATIO + (h - h * CONFIG.HORIZON_RATIO) * 0.31;
-      const dist = Math.hypot(p.x - daisX, p.y - daisY);
+      const dist = CollisionSystem.distance(p.x, p.y, daisX, daisY);
 
       this.world.interactCount += 1;
       if (dist <= CONFIG.INTERACT_RADIUS) {
         this.world.interactBurst = 1.0;
-        this.audio.playChime(659.25, 0.34, 0.065);
-        this.showToast('ALEMBIC DISTILLED', 1.4);
+        if (this.objectives.completeAltar()) {
+          this.audio.playChime(783.99, 0.42, 0.07);
+          const def = LEVEL_DEFS[this.levelIndex];
+          if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE`;
+          if (this.ui.lcSubtitle) {
+            this.ui.lcSubtitle.textContent = this.levelIndex + 1 < LEVEL_DEFS.length
+              ? `Next: ${LEVEL_DEFS[this.levelIndex + 1].name}`
+              : 'All chambers distilled!';
+          }
+          if (this.levelIndex + 1 >= LEVEL_DEFS.length) {
+            this.setState(GameState.VICTORY);
+          } else {
+            this.setState(GameState.LEVEL_COMPLETE);
+          }
+        } else {
+          this.audio.playChime(659.25, 0.34, 0.065);
+          this.showToast(`NEED ${this.objectives.shardsRequired - this.objectives.shardsCollected} MORE SHARDS`, 1.4);
+        }
       } else {
         this.audio.playChime(246.94, 0.14, 0.035);
         this.showToast('MOVE CLOSER TO ALEMBIC', 1.2);
@@ -2352,16 +2672,9 @@
     }
 
     resetGame() {
-      this.world = this._createInitialWorld();
-      this.playTime = 0;
-      this.tickCount = 0;
-      this.accumulator = 0;
-      this.setState(GameState.PLAYING);
+      this.loadLevel(this.levelIndex);
       this.audio.playChime(587.33, 0.24, 0.055);
       this.showToast('RESTARTED', 1.1);
-      if (typeof this.canvas.focus === 'function') {
-        this.canvas.focus();
-      }
     }
 
     returnToTitle() {
@@ -2401,14 +2714,16 @@
     }
 
     _syncUI() {
-      const { titleScreen, pauseScreen, hudOverlay, controlsHint, debugOverlay, hudState } = this.ui;
+      const { titleScreen, pauseScreen, levelCompleteScreen, victoryScreen, gameoverScreen, hudOverlay, controlsHint, debugOverlay } = this.ui;
 
       if (titleScreen) titleScreen.classList.toggle('hidden', this.state !== GameState.TITLE);
       if (pauseScreen) pauseScreen.classList.toggle('hidden', this.state !== GameState.PAUSED);
+      if (levelCompleteScreen) levelCompleteScreen.classList.toggle('hidden', this.state !== GameState.LEVEL_COMPLETE);
+      if (victoryScreen) victoryScreen.classList.toggle('hidden', this.state !== GameState.VICTORY);
+      if (gameoverScreen) gameoverScreen.classList.toggle('hidden', this.state !== GameState.GAME_OVER);
       if (hudOverlay) hudOverlay.classList.toggle('hidden', this.state === GameState.TITLE);
       if (controlsHint) controlsHint.classList.toggle('hidden', this.state !== GameState.PLAYING);
       if (debugOverlay) debugOverlay.classList.toggle('hidden', !this.debugVisible);
-      if (hudState) hudState.textContent = this.state === GameState.PLAYING ? 'ACTIVE' : this.state;
     }
 
     _handleGlobalShortcuts() {
@@ -2552,55 +2867,48 @@
 
     _resolvePlayerCollisions(player, w, h) {
       const horizonY = h * CONFIG.HORIZON_RATIO;
-      player.collisionHit = false;
+      let hit = false;
 
       // Frozen lake shoreline & viewport bounds
-      const minX = 48;
-      const maxX = Math.max(minX + 10, w - 48);
-      const minY = horizonY + 18;
-      const maxY = Math.max(minY + 10, h - 22);
-
-      if (player.x < minX) { player.x = minX; player.vx = Math.max(0, player.vx); player.collisionHit = true; }
-      if (player.x > maxX) { player.x = maxX; player.vx = Math.min(0, player.vx); player.collisionHit = true; }
-      if (player.y < minY) { player.y = minY; player.vy = Math.max(0, player.vy); player.collisionHit = true; }
-      if (player.y > maxY) { player.y = maxY; player.vy = Math.min(0, player.vy); player.collisionHit = true; }
+      if (CollisionSystem.clampToBounds(player, 48, Math.max(58, w - 48), horizonY + 18, Math.max(horizonY + 28, h - 22))) {
+        hit = true;
+      }
 
       // Central Alembic Altar dais ellipse obstacle
       const scale = clamp(Math.min(w, h) / 720, 0.62, 1.25);
       const daisX = w * 0.5 + this.world.camera.x * 0.72;
       const daisY = horizonY + (h - horizonY) * 0.31;
-      const rx = 138 * scale + player.radius * 0.75;
-      const ry = 28 * scale + player.radius * 0.45;
-      const dx = (player.x - daisX) / rx;
-      const dy = (player.y - daisY) / ry;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < 1 && distSq > 0.00001) {
-        const dist = Math.sqrt(distSq);
-        const nx = dx / dist;
-        const ny = dy / dist;
-        player.x = daisX + nx * rx;
-        player.y = daisY + ny * ry;
-        player.collisionHit = true;
+      if (CollisionSystem.resolveEllipse(player, daisX, daisY, 138 * scale + player.radius * 0.75, 28 * scale + player.radius * 0.45)) {
+        hit = true;
       }
 
       // Lower-left & lower-right corner ice stalagmite obstacles
-      const corners = [
-        { x: w * 0.04, y: h * 0.96, r: 56 },
-        { x: w * 0.96, y: h * 0.96, r: 56 },
-      ];
-      for (let i = 0; i < corners.length; i++) {
-        const c = corners[i];
-        const cx = player.x - c.x;
-        const cy = player.y - c.y;
-        const minDist = c.r + player.radius;
-        const dSq = cx * cx + cy * cy;
-        if (dSq < minDist * minDist && dSq > 0.0001) {
-          const d = Math.sqrt(dSq);
-          player.x = c.x + (cx / d) * minDist;
-          player.y = c.y + (cy / d) * minDist;
-          player.collisionHit = true;
+      if (CollisionSystem.resolveCircle(player, w * 0.04, h * 0.96, 56)) hit = true;
+      if (CollisionSystem.resolveCircle(player, w * 0.96, h * 0.96, 56)) hit = true;
+
+      // Level-specific ice pillar obstacles
+      const pillars = this.world.levelPillars || [];
+      for (let i = 0; i < pillars.length; i++) {
+        const pl = pillars[i];
+        if (CollisionSystem.resolveCircle(player, pl.nx * w, pl.ny * h, pl.r)) {
+          hit = true;
         }
       }
+
+      // Auto-collect frost shards on contact
+      const shards = this.world.levelShards || [];
+      for (let i = 0; i < shards.length; i++) {
+        const sh = shards[i];
+        if (sh.collected) continue;
+        if (CollisionSystem.distance(player.x, player.y, sh.nx * w, sh.ny * h) <= player.radius + 22) {
+          sh.collected = true;
+          const allDone = this.objectives.collectShard();
+          this.audio.playChime(allDone ? 783.99 : 659.25, 0.25, 0.06);
+          this.showToast(allDone ? 'RETURN TO ALEMBIC [E]' : `SHARD ${this.objectives.shardsCollected}/${this.objectives.shardsRequired}`, 1.5);
+        }
+      }
+
+      player.collisionHit = hit;
     }
 
     _updatePlayer(dt) {
@@ -2757,6 +3065,12 @@
     }
 
     _updateHUD() {
+      if (this.ui.hudLevel && this.state !== GameState.TITLE) {
+        this.ui.hudLevel.textContent = `${this.levelIndex + 1} / ${LEVEL_DEFS.length}`;
+      }
+      if (this.ui.hudObjective && this.state !== GameState.TITLE) {
+        this.ui.hudObjective.textContent = this.objectives.getLabel();
+      }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
       }
@@ -2776,6 +3090,8 @@
         if (this.ui.dbgSize) this.ui.dbgSize.textContent = `${this.renderer.width}x${this.renderer.height}`;
         if (this.ui.dbgDpr) this.ui.dbgDpr.textContent = String(this.renderer.dpr);
         if (this.ui.dbgState) this.ui.dbgState.textContent = this.state;
+        if (this.ui.dbgLevel) this.ui.dbgLevel.textContent = String(this.levelIndex + 1);
+        if (this.ui.dbgObj) this.ui.dbgObj.textContent = `${this.objectives.shardsCollected}/${this.objectives.shardsRequired}`;
         if (this.ui.dbgPos && this.world.player) {
           this.ui.dbgPos.textContent = `${Math.round(this.world.player.x)}, ${Math.round(this.world.player.y)}`;
         }
@@ -2839,6 +3155,9 @@
   global.GlacierAlembic = Object.freeze({
     CONFIG,
     GameState,
+    LEVEL_DEFS,
+    CollisionSystem,
+    ObjectiveManager,
     InputManager,
     AudioEngine,
     Renderer,
