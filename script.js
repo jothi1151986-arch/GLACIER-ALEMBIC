@@ -2832,6 +2832,7 @@
         hudObjective: document.getElementById('hud-objective'),
         hudVapor: document.getElementById('hud-vapor'),
         hudAssemblies: document.getElementById('hud-assemblies'),
+        hudPurity: document.getElementById('hud-purity'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -2988,6 +2989,8 @@
         vaporBursts: [],
         vaporCollected: 0,
         vaporRequired: 0,
+        purifyProgress: 0,
+        elixirsPurified: 0,
         levelAssemblies: [],
         levelShards: [],
         levelPillars: [],
@@ -3159,6 +3162,8 @@
       this.world.levelVents = (def.vapourVents || []).map((v) => ({ nx: v.nx, ny: v.ny, r: v.r, kind: v.kind || (v.machine ? 'steam' : 'frost'), collected: false }));
       this.world.vaporCollected = 0;
       this.world.vaporRequired = this.world.levelVents.length;
+      this.world.purifyProgress = 0;
+      this.world.elixirsPurified = 0;
       this.world.vaporBursts = [];
       this.world.levelAssemblies = (def.assemblies || []).map((a) => ({
         nx: a.nx,
@@ -3286,19 +3291,27 @@
       // 1. Prioritize nearby uncollected vapor sources unless ready to distill at altar
       const readyToDistill = this.objectives.allShardsCollected() && dist <= CONFIG.INTERACT_RADIUS;
       if (!readyToDistill) {
-        // 1a. Check nearby IDLE Alembic Assemblies to connect & process vapor
+        // 1a. Check nearby Alembic Assemblies to connect & process or isolate pure elixir
         const assemblies = this.world.levelAssemblies || [];
         for (let i = 0; i < assemblies.length; i++) {
           const a = assemblies[i];
-          if (a.state !== 'IDLE') continue;
+          if (a.state !== 'IDLE' && a.state !== 'READY') continue;
           const ax = a.nx * w;
           const ay = a.ny * h;
           if (CollisionSystem.distance(p.x, p.y, ax, ay) <= 76) {
-            a.state = 'PROCESSING';
-            a.progress = 0;
-            this.world.interactCount += 1;
-            this.audio.playChime(523.25, 0.25, 0.06);
-            this.showToast(`${a.label} ONLINE`, 1.4);
+            if (a.state === 'IDLE') {
+              a.state = 'PROCESSING';
+              a.progress = 0;
+              this.world.interactCount += 1;
+              this.audio.playChime(523.25, 0.25, 0.06);
+              this.showToast(`${a.label} ONLINE`, 1.4);
+            } else {
+              a.state = 'PURIFIED';
+              this.world.elixirsPurified += 1;
+              this.world.interactCount += 1;
+              this.audio.playChime(987.77, 0.34, 0.065);
+              this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} ISOLATED`, 1.5);
+            }
             return;
           }
         }
@@ -3330,9 +3343,10 @@
           const def = LEVEL_DEFS[this.levelIndex];
           if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE`;
           if (this.ui.lcSubtitle) {
+            const elixirNote = `Elixirs purified: ${this.world.elixirsPurified}`;
             this.ui.lcSubtitle.textContent = this.levelIndex + 1 < LEVEL_DEFS.length
-              ? `Next: ${LEVEL_DEFS[this.levelIndex + 1].name}`
-              : 'All chambers distilled!';
+              ? `${elixirNote} · Next: ${LEVEL_DEFS[this.levelIndex + 1].name}`
+              : `${elixirNote} · All chambers distilled!`;
           }
           if (this.levelIndex + 1 >= LEVEL_DEFS.length) {
             this.setState(GameState.VICTORY);
@@ -3702,6 +3716,17 @@
       const targetCrouch = stealthActive ? 1 : 0;
       p.crouch = lerp(p.crouch, targetCrouch, 1 - Math.exp(-10 * dt));
 
+      // Condense-driven stealth: holding stealth purifies collected vapor fractions into pure elixirs
+      if (stealthActive && this.world.vaporCollected > this.world.elixirsPurified) {
+        this.world.purifyProgress += dt * 0.45;
+        if (this.world.purifyProgress >= 1) {
+          this.world.purifyProgress = 0;
+          this.world.elixirsPurified += 1;
+          this.audio.playChime(987.77, 0.32, 0.06);
+          this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} ISOLATED`, 1.5);
+        }
+      }
+
       const targetLean = p.stance === 'RUN' ? 8 : p.stance === 'STEALTH' ? 5.5 : p.stance === 'WALK' ? 3 : 0;
       p.lean = lerp(p.lean, targetLean, 1 - Math.exp(-9 * dt));
 
@@ -3978,9 +4003,13 @@
         const list = this.world.levelAssemblies || [];
         let ready = 0;
         for (let i = 0; i < list.length; i++) {
-          if (list[i].state === 'READY') ready += 1;
+          if (list[i].state === 'READY' || list[i].state === 'PURIFIED') ready += 1;
         }
         this.ui.hudAssemblies.textContent = `${ready}/${list.length}`;
+      }
+      if (this.ui.hudPurity && this.state !== GameState.TITLE) {
+        const pct = Math.round(clamp(this.world.purifyProgress, 0, 1) * 100);
+        this.ui.hudPurity.textContent = `${pct}% · ${this.world.elixirsPurified}E`;
       }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
