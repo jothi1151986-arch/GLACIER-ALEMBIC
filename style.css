@@ -146,6 +146,29 @@ body {
   align-items: center;
 }
 
+.profile-box {
+  margin-bottom: 16px;
+}
+
+.profile-input {
+  width: 100%;
+  max-width: 240px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: rgba(6, 18, 32, 0.72);
+  color: var(--frost-bright);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  text-align: center;
+  outline: none;
+}
+
+.profile-input:focus {
+  border-color: var(--frost-cyan);
+  box-shadow: 0 0 12px rgba(114, 228, 255, 0.3);
+}
+
 .btn {
   min-width: 196px;
   padding: 13px 28px;

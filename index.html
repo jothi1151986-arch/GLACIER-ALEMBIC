@@ -18,6 +18,10 @@
     <header id="hud-overlay" class="hud-overlay hidden" aria-live="polite">
       <div class="hud-group hud-left">
         <div class="hud-badge">
+          <span class="hud-label">PLAYER</span>
+          <span id="hud-player" class="hud-value">EXPLORER</span>
+        </div>
+        <div class="hud-badge">
           <span class="hud-label">HEALTH</span>
           <span id="hud-health" class="hud-value">100</span>
         </div>
@@ -120,11 +124,15 @@
     <!-- Title / Start Screen Overlay -->
     <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
       <div class="glass-panel">
-        <p class="eyebrow">PHASE 18 &middot; LEVEL PROGRESSION</p>
+        <p class="eyebrow">PHASE 19 &middot; PLAYER PROFILE</p>
         <h1 id="game-title" class="game-title">GLACIER<br>ALEMBIC</h1>
         <p class="game-subtitle">Distill light from ancient frost.</p>
+        <div class="profile-box">
+          <input id="player-name-input" class="profile-input" type="text" maxlength="16" placeholder="Enter Explorer Name" autocomplete="off">
+        </div>
         <div class="panel-actions">
           <button id="btn-start" class="btn btn-primary" type="button">PLAY</button>
+          <button id="btn-continue" class="btn btn-secondary hidden" type="button">CONTINUE</button>
         </div>
         <p class="panel-footnote">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to begin</p>
       </div>

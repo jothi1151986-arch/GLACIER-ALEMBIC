@@ -2806,12 +2806,11 @@
       this._fpsTimer = 0;
       this._fpsFrames = 0;
 
-      this.levelIndex = 0;
+      this.playerName = 'EXPLORER';
+      this.bestScore = 0;
+      this.hasSavedProfile = false;
       this.unlockedLevels = 1;
-      try {
-        const saved = global.localStorage && Number(global.localStorage.getItem('ga_unlocked_levels'));
-        if (saved >= 1 && saved <= LEVEL_DEFS.length) this.unlockedLevels = saved;
-      } catch (_) { /* ignore storage errors */ }
+      this._loadProfile();
       this.score = 0;
       this.health = 100;
       this.objectives = new ObjectiveManager(LEVEL_DEFS[0].shards.length);
@@ -2837,6 +2836,7 @@
         controlsHint: document.getElementById('controls-hint'),
         debugOverlay: document.getElementById('debug-overlay'),
         hudLevel: document.getElementById('hud-level'),
+        hudPlayer: document.getElementById('hud-player'),
         hudHealth: document.getElementById('hud-health'),
         hudScore: document.getElementById('hud-score'),
         hudObjective: document.getElementById('hud-objective'),
@@ -2851,6 +2851,8 @@
         hudToast: document.getElementById('hud-toast'),
         muteLabel: document.getElementById('mute-label'),
         btnStart: document.getElementById('btn-start'),
+        btnContinue: document.getElementById('btn-continue'),
+        playerNameInput: document.getElementById('player-name-input'),
         btnResume: document.getElementById('btn-resume'),
         btnReset: document.getElementById('btn-reset'),
         btnMenu: document.getElementById('btn-menu'),
@@ -3074,12 +3076,18 @@
     }
 
     _bindUI() {
-      const { btnStart, btnResume, btnReset, btnMenu, btnPause, btnMute, btnDebug, btnNextLevel, btnLcReplay, btnPlayAgain, btnRetry } = this.ui;
+      const { btnStart, btnContinue, btnResume, btnReset, btnMenu, btnPause, btnMute, btnDebug, btnNextLevel, btnLcReplay, btnPlayAgain, btnRetry } = this.ui;
 
       if (btnStart) {
         btnStart.addEventListener('click', () => {
           this.audio.unlock();
           this.startGame();
+        });
+      }
+      if (btnContinue) {
+        btnContinue.addEventListener('click', () => {
+          this.audio.unlock();
+          this.continueGame();
         });
       }
       if (btnResume) {
@@ -3266,10 +3274,60 @@
       }
     }
 
-    startGame() {
-      this.audio.unlock();
+    _loadProfile() {
+      this.levelIndex = 0;
+      try {
+        if (!global.localStorage) return;
+        const raw = global.localStorage.getItem('ga_profile');
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (data && typeof data === 'object') {
+          this.hasSavedProfile = true;
+          if (typeof data.name === 'string' && data.name.trim()) {
+            this.playerName = data.name.trim().slice(0, 16).toUpperCase();
+          }
+          if (data.unlockedLevels >= 1 && data.unlockedLevels <= LEVEL_DEFS.length) {
+            this.unlockedLevels = data.unlockedLevels;
+          }
+          if (data.bestScore >= 0) {
+            this.bestScore = data.bestScore;
+          }
+        }
+      } catch (_) { /* ignore storage errors */ }
+    }
+
+    _saveProfile() {
+      if (this.score > this.bestScore) this.bestScore = this.score;
+      this.hasSavedProfile = true;
+      try {
+        if (!global.localStorage) return;
+        global.localStorage.setItem('ga_profile', JSON.stringify({
+          name: this.playerName,
+          unlockedLevels: this.unlockedLevels,
+          bestScore: this.bestScore,
+          lastLevel: this.levelIndex,
+        }));
+      } catch (_) { /* ignore storage errors */ }
+    }
+
+    continueGame() {
+      this._loadProfile();
       this.score = 0;
       this.health = 100;
+      const resumeIdx = clamp(this.unlockedLevels - 1, 0, LEVEL_DEFS.length - 1);
+      this.loadLevel(resumeIdx);
+      this.audio.playChime(587.33, 0.28, 0.06);
+    }
+
+    startGame() {
+      this.audio.unlock();
+      if (this.ui.playerNameInput && typeof this.ui.playerNameInput.value === 'string') {
+        const entered = this.ui.playerNameInput.value.trim();
+        if (entered) this.playerName = entered.slice(0, 16).toUpperCase();
+      }
+      this.score = 0;
+      this.health = 100;
+      this._saveProfile();
       this.loadLevel(0);
       this.audio.playChime(523.25, 0.28, 0.06);
     }
@@ -3372,10 +3430,8 @@
           const nextIdx = this.levelIndex + 1;
           if (nextIdx < LEVEL_DEFS.length && nextIdx + 1 > this.unlockedLevels) {
             this.unlockedLevels = nextIdx + 1;
-            try {
-              if (global.localStorage) global.localStorage.setItem('ga_unlocked_levels', String(this.unlockedLevels));
-            } catch (_) { /* ignore storage errors */ }
           }
+          this._saveProfile();
           this.audio.playChime(783.99, 0.42, 0.07);
           const def = LEVEL_DEFS[this.levelIndex];
           if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE · +500 PTS · +25 HP`;
@@ -3466,6 +3522,12 @@
       const { titleScreen, pauseScreen, levelCompleteScreen, victoryScreen, gameoverScreen, hudOverlay, controlsHint, debugOverlay } = this.ui;
 
       if (titleScreen) titleScreen.classList.toggle('hidden', this.state !== GameState.TITLE);
+      if (this.ui.btnContinue) {
+        this.ui.btnContinue.classList.toggle('hidden', !this.hasSavedProfile || this.state !== GameState.TITLE);
+        if (this.hasSavedProfile) {
+          this.ui.btnContinue.textContent = `CONTINUE (LVL ${this.unlockedLevels})`;
+        }
+      }
       if (pauseScreen) pauseScreen.classList.toggle('hidden', this.state !== GameState.PAUSED);
       if (levelCompleteScreen) levelCompleteScreen.classList.toggle('hidden', this.state !== GameState.LEVEL_COMPLETE);
       if (victoryScreen) victoryScreen.classList.toggle('hidden', this.state !== GameState.VICTORY);
@@ -4114,6 +4176,9 @@
     }
 
     _updateHUD() {
+      if (this.ui.hudPlayer && this.state !== GameState.TITLE) {
+        this.ui.hudPlayer.textContent = this.playerName;
+      }
       if (this.ui.hudHealth && this.state !== GameState.TITLE) {
         this.ui.hudHealth.textContent = String(this.health);
         if (this.ui.hudHealth.style) {
