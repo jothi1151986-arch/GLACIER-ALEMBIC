@@ -2807,6 +2807,8 @@
       this._fpsFrames = 0;
 
       this.levelIndex = 0;
+      this.score = 0;
+      this.health = 100;
       this.objectives = new ObjectiveManager(LEVEL_DEFS[0].shards.length);
       this.world = this._createInitialWorld();
       this.ui = this._queryUI();
@@ -2829,6 +2831,8 @@
         controlsHint: document.getElementById('controls-hint'),
         debugOverlay: document.getElementById('debug-overlay'),
         hudLevel: document.getElementById('hud-level'),
+        hudHealth: document.getElementById('hud-health'),
+        hudScore: document.getElementById('hud-score'),
         hudObjective: document.getElementById('hud-objective'),
         hudVapor: document.getElementById('hud-vapor'),
         hudAssemblies: document.getElementById('hud-assemblies'),
@@ -3258,6 +3262,8 @@
 
     startGame() {
       this.audio.unlock();
+      this.score = 0;
+      this.health = 100;
       this.loadLevel(0);
       this.audio.playChime(523.25, 0.28, 0.06);
     }
@@ -3322,9 +3328,10 @@
             } else {
               a.state = 'PURIFIED';
               this.world.elixirsPurified += 1;
+              this.score += 250;
               this.world.interactCount += 1;
               this.audio.playChime(987.77, 0.34, 0.065);
-              this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} ISOLATED`, 1.5);
+              this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} (+250)`, 1.5);
             }
             return;
           }
@@ -3341,9 +3348,10 @@
             this.world.vaporCollected += 1;
             const rgb = v.kind === 'aurora' ? '120, 255, 214' : v.kind === 'steam' ? '255, 224, 148' : '130, 232, 255';
             this.world.vaporBursts.push({ x: vx, y: vy, radius: 10, rgb, life: 1 });
+            this.score += 50;
             this.world.interactCount += 1;
             this.audio.playChime(698.46, 0.28, 0.06);
-            this.showToast(`VAPOR ${this.world.vaporCollected}/${this.world.vaporRequired} (${v.kind.toUpperCase()})`, 1.4);
+            this.showToast(`VAPOR ${this.world.vaporCollected}/${this.world.vaporRequired} (+50)`, 1.4);
             return;
           }
         }
@@ -3353,11 +3361,12 @@
       if (dist <= CONFIG.INTERACT_RADIUS) {
         this.world.interactBurst = 1.0;
         if (this.objectives.completeAltar()) {
+          this.score += 500;
           this.audio.playChime(783.99, 0.42, 0.07);
           const def = LEVEL_DEFS[this.levelIndex];
           if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE`;
           if (this.ui.lcSubtitle) {
-            const elixirNote = `Elixirs purified: ${this.world.elixirsPurified}`;
+            const elixirNote = `Score: ${this.score} · Elixirs: ${this.world.elixirsPurified}`;
             this.ui.lcSubtitle.textContent = this.levelIndex + 1 < LEVEL_DEFS.length
               ? `${elixirNote} · Next: ${LEVEL_DEFS[this.levelIndex + 1].name}`
               : `${elixirNote} · All chambers distilled!`;
@@ -3669,9 +3678,10 @@
         if (sh.collected) continue;
         if (CollisionSystem.distance(player.x, player.y, sh.nx * w, sh.ny * h) <= player.radius + 22) {
           sh.collected = true;
+          this.score += 100;
           const allDone = this.objectives.collectShard();
           this.audio.playChime(allDone ? 783.99 : 659.25, 0.25, 0.06);
-          this.showToast(allDone ? 'RETURN TO ALEMBIC [E]' : `SHARD ${this.objectives.shardsCollected}/${this.objectives.shardsRequired}`, 1.5);
+          this.showToast(allDone ? 'RETURN TO ALEMBIC [E]' : `SHARD ${this.objectives.shardsCollected}/${this.objectives.shardsRequired} (+100)`, 1.5);
         }
       }
 
@@ -3740,8 +3750,9 @@
         if (this.world.purifyProgress >= 1) {
           this.world.purifyProgress = 0;
           this.world.elixirsPurified += 1;
+          this.score += 250;
           this.audio.playChime(987.77, 0.32, 0.06);
-          this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} ISOLATED`, 1.5);
+          this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} (+250)`, 1.5);
         }
       } else {
         this.world.flaskTemp = Math.max(24, this.world.flaskTemp - dt * 6.5);
@@ -3959,9 +3970,16 @@
           gw.alert = true;
           this.world.detectionMeter = Math.min(100, this.world.detectionMeter + dt * (isStealth ? 42 : 78));
           if (this.world.detectionMeter >= 100) {
+            this.world.detectionMeter = 0;
+            this.health = Math.max(0, this.health - 35);
+            this.score = Math.max(0, this.score - 50);
             this.audio.playChime(196, 0.35, 0.07);
-            this.showToast('DETECTED BY WATCHER', 1.5);
-            this.setState(GameState.GAME_OVER);
+            if (this.health <= 0) {
+              this.showToast('DETECTED BY WATCHER', 1.5);
+              this.setState(GameState.GAME_OVER);
+            } else {
+              this.showToast(`SPOTTED! -35 HP (-50 PTS)`, 1.4);
+            }
             return;
           }
         }
@@ -4003,9 +4021,16 @@
               sp.alert = true;
               this.world.detectionMeter = Math.min(100, this.world.detectionMeter + dt * 68);
               if (this.world.detectionMeter >= 100) {
+                this.world.detectionMeter = 0;
+                this.health = Math.max(0, this.health - 35);
+                this.score = Math.max(0, this.score - 50);
                 this.audio.playChime(220, 0.35, 0.07);
-                this.showToast('CAUGHT IN SPOTLIGHT', 1.5);
-                this.setState(GameState.GAME_OVER);
+                if (this.health <= 0) {
+                  this.showToast('CAUGHT IN SPOTLIGHT', 1.5);
+                  this.setState(GameState.GAME_OVER);
+                } else {
+                  this.showToast('SPOTLIGHT HIT! -35 HP (-50 PTS)', 1.4);
+                }
                 return;
               }
             }
@@ -4072,6 +4097,15 @@
     }
 
     _updateHUD() {
+      if (this.ui.hudHealth && this.state !== GameState.TITLE) {
+        this.ui.hudHealth.textContent = String(this.health);
+        if (this.ui.hudHealth.style) {
+          this.ui.hudHealth.style.color = this.health <= 35 ? '#ff6b6b' : this.health <= 70 ? '#ffd68c' : '#72ffe0';
+        }
+      }
+      if (this.ui.hudScore && this.state !== GameState.TITLE) {
+        this.ui.hudScore.textContent = String(this.score);
+      }
       if (this.ui.hudLevel && this.state !== GameState.TITLE) {
         this.ui.hudLevel.textContent = `${this.levelIndex + 1} / ${LEVEL_DEFS.length}`;
       }
