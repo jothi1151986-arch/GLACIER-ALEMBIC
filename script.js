@@ -2829,6 +2829,22 @@
         levelCompleteScreen: document.getElementById('level-complete-screen'),
         victoryScreen: document.getElementById('victory-screen'),
         gameoverScreen: document.getElementById('gameover-screen'),
+        levelSelectScreen: document.getElementById('level-select-screen'),
+        instructionsScreen: document.getElementById('instructions-screen'),
+        settingsScreen: document.getElementById('settings-screen'),
+        btnLevels: document.getElementById('btn-levels'),
+        btnInstructions: document.getElementById('btn-instructions'),
+        btnSettings: document.getElementById('btn-settings'),
+        btnLsBack: document.getElementById('btn-ls-back'),
+        btnInstBack: document.getElementById('btn-inst-back'),
+        btnSetBack: document.getElementById('btn-set-back'),
+        btnSetDebug: document.getElementById('btn-set-debug'),
+        btnSetClear: document.getElementById('btn-set-clear'),
+        btnLvl1: document.getElementById('btn-lvl-1'),
+        btnLvl2: document.getElementById('btn-lvl-2'),
+        btnLvl3: document.getElementById('btn-lvl-3'),
+        btnLvl4: document.getElementById('btn-lvl-4'),
+        btnLvl5: document.getElementById('btn-lvl-5'),
         lcEyebrow: document.getElementById('lc-eyebrow'),
         lcSubtitle: document.getElementById('lc-subtitle'),
         vicSubtitle: document.getElementById('vic-subtitle'),
@@ -3119,6 +3135,69 @@
       }
       if (btnRetry) {
         btnRetry.addEventListener('click', () => this.loadLevel(this.levelIndex));
+      }
+      const openOverlay = (screenEl) => {
+        if (this.ui.titleScreen) this.ui.titleScreen.classList.add('hidden');
+        if (screenEl) screenEl.classList.remove('hidden');
+      };
+      const closeOverlays = () => {
+        if (this.ui.levelSelectScreen) this.ui.levelSelectScreen.classList.add('hidden');
+        if (this.ui.instructionsScreen) this.ui.instructionsScreen.classList.add('hidden');
+        if (this.ui.settingsScreen) this.ui.settingsScreen.classList.add('hidden');
+        if (this.ui.titleScreen) this.ui.titleScreen.classList.remove('hidden');
+      };
+      if (this.ui.btnLevels) {
+        this.ui.btnLevels.addEventListener('click', () => {
+          this._syncLevelButtons();
+          openOverlay(this.ui.levelSelectScreen);
+        });
+      }
+      if (this.ui.btnInstructions) {
+        this.ui.btnInstructions.addEventListener('click', () => openOverlay(this.ui.instructionsScreen));
+      }
+      if (this.ui.btnSettings) {
+        this.ui.btnSettings.addEventListener('click', () => openOverlay(this.ui.settingsScreen));
+      }
+      if (this.ui.btnLsBack) this.ui.btnLsBack.addEventListener('click', closeOverlays);
+      if (this.ui.btnInstBack) this.ui.btnInstBack.addEventListener('click', closeOverlays);
+      if (this.ui.btnSetBack) this.ui.btnSetBack.addEventListener('click', closeOverlays);
+      if (this.ui.btnSetDebug) this.ui.btnSetDebug.addEventListener('click', () => this.toggleDebug());
+      if (this.ui.btnSetClear) {
+        this.ui.btnSetClear.addEventListener('click', () => {
+          try { if (global.localStorage) global.localStorage.removeItem('ga_profile'); } catch (_) { /* ignore */ }
+          this.unlockedLevels = 1;
+          this.bestScore = 0;
+          this.hasSavedProfile = false;
+          this.playerName = 'EXPLORER';
+          if (this.ui.playerNameInput) this.ui.playerNameInput.value = '';
+          this._syncUI();
+          this.showToast('PROFILE RESET', 1.2);
+        });
+      }
+      const lvlBtns = [this.ui.btnLvl1, this.ui.btnLvl2, this.ui.btnLvl3, this.ui.btnLvl4, this.ui.btnLvl5];
+      for (let i = 0; i < lvlBtns.length; i++) {
+        const b = lvlBtns[i];
+        if (!b) continue;
+        const idx = i;
+        b.addEventListener('click', () => {
+          if (idx + 1 <= this.unlockedLevels) {
+            if (this.ui.levelSelectScreen) this.ui.levelSelectScreen.classList.add('hidden');
+            this.score = 0;
+            this.health = 100;
+            this.loadLevel(idx);
+          }
+        });
+      }
+    }
+
+    _syncLevelButtons() {
+      const lvlBtns = [this.ui.btnLvl1, this.ui.btnLvl2, this.ui.btnLvl3, this.ui.btnLvl4, this.ui.btnLvl5];
+      for (let i = 0; i < lvlBtns.length; i++) {
+        const b = lvlBtns[i];
+        if (!b) continue;
+        const unlocked = i + 1 <= this.unlockedLevels;
+        b.disabled = !unlocked;
+        if (b.style) b.style.opacity = unlocked ? '1' : '0.45';
       }
     }
 

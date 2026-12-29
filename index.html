@@ -124,7 +124,7 @@
     <!-- Title / Start Screen Overlay -->
     <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
       <div class="glass-panel">
-        <p class="eyebrow">PHASE 19 &middot; PLAYER PROFILE</p>
+        <p class="eyebrow">PHASE 20 &middot; GLACIER MENUS</p>
         <h1 id="game-title" class="game-title">GLACIER<br>ALEMBIC</h1>
         <p class="game-subtitle">Distill light from ancient frost.</p>
         <div class="profile-box">
@@ -133,6 +133,9 @@
         <div class="panel-actions">
           <button id="btn-start" class="btn btn-primary" type="button">PLAY</button>
           <button id="btn-continue" class="btn btn-secondary hidden" type="button">CONTINUE</button>
+          <button id="btn-levels" class="btn btn-secondary" type="button">LEVEL SELECT</button>
+          <button id="btn-instructions" class="btn btn-ghost" type="button">INSTRUCTIONS</button>
+          <button id="btn-settings" class="btn btn-ghost" type="button">SETTINGS</button>
         </div>
         <p class="panel-footnote">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to begin</p>
       </div>
@@ -183,6 +186,53 @@
         <h2 id="go-title" class="panel-title">FAILED</h2>
         <div class="panel-actions">
           <button id="btn-retry" class="btn btn-primary" type="button">RETRY</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Select Overlay -->
+    <section id="level-select-screen" class="overlay-screen hidden" aria-labelledby="ls-title">
+      <div class="glass-panel glass-panel-compact">
+        <p class="eyebrow">CHOOSE CHAMBER</p>
+        <h2 id="ls-title" class="panel-title">LEVEL SELECT</h2>
+        <div id="level-select-list" class="panel-actions">
+          <button id="btn-lvl-1" class="btn btn-secondary" type="button">1 · FROSTLINE</button>
+          <button id="btn-lvl-2" class="btn btn-secondary" type="button">2 · BLUEGLASS</button>
+          <button id="btn-lvl-3" class="btn btn-secondary" type="button">3 · SILENT SHELF</button>
+          <button id="btn-lvl-4" class="btn btn-secondary" type="button">4 · CREVASSE</button>
+          <button id="btn-lvl-5" class="btn btn-secondary" type="button">5 · AURORA</button>
+          <button id="btn-ls-back" class="btn btn-ghost" type="button">BACK</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Instructions Overlay -->
+    <section id="instructions-screen" class="overlay-screen hidden" aria-labelledby="inst-title">
+      <div class="glass-panel glass-panel-compact">
+        <p class="eyebrow">FIELD GUIDE</p>
+        <h2 id="inst-title" class="panel-title">INSTRUCTIONS</h2>
+        <p class="game-subtitle" style="text-align:left; font-size:0.85rem; line-height:1.6;">
+          <kbd>WASD</kbd> / <kbd>Arrows</kbd> — Move<br>
+          <kbd>Shift</kbd> — Stealth &amp; Condense Vapor<br>
+          <kbd>E</kbd> — Collect Vapor / Operate / Distill<br>
+          <kbd>Space</kbd> — Ice Pulse (Stun &amp; Cool Flask)<br>
+          <kbd>P</kbd> / <kbd>Esc</kbd> — Restart Level
+        </p>
+        <div class="panel-actions">
+          <button id="btn-inst-back" class="btn btn-primary" type="button">BACK</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings Overlay -->
+    <section id="settings-screen" class="overlay-screen hidden" aria-labelledby="set-title">
+      <div class="glass-panel glass-panel-compact">
+        <p class="eyebrow">CONFIGURATION</p>
+        <h2 id="set-title" class="panel-title">SETTINGS</h2>
+        <div class="panel-actions">
+          <button id="btn-set-debug" class="btn btn-secondary" type="button">TOGGLE FPS OVERLAY</button>
+          <button id="btn-set-clear" class="btn btn-ghost" type="button">RESET SAVED PROFILE</button>
+          <button id="btn-set-back" class="btn btn-primary" type="button">BACK</button>
         </div>
       </div>
     </section>
