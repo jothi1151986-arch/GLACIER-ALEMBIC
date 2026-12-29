@@ -237,14 +237,14 @@
     }),
     Object.freeze({
       id: 4,
-      name: 'Tempest Basin',
-      subtitle: 'Brave the lightning storm and collect 5 shards.',
+      name: 'Crevasse Bridge',
+      subtitle: 'Cross complex ice bridges, dodge vapor machines, evade the Glacier Golem.',
       spawn: { nx: 0.14, ny: 0.86 },
       lightningDelay: 4.0,
       shards: [
         { nx: 0.20, ny: 0.75 },
         { nx: 0.36, ny: 0.90 },
-        { nx: 0.50, ny: 0.73 },
+        { nx: 0.50, ny: 0.86 },
         { nx: 0.66, ny: 0.90 },
         { nx: 0.83, ny: 0.76 },
       ],
@@ -253,6 +253,41 @@
         { nx: 0.42, ny: 0.82, r: 18 },
         { nx: 0.58, ny: 0.82, r: 18 },
         { nx: 0.74, ny: 0.84, r: 22 },
+      ],
+      crevasses: [
+        { nx: 0.29, w: 0.042, topNy: 0.70, botNy: 0.98 },
+        { nx: 0.50, w: 0.046, topNy: 0.70, botNy: 0.98 },
+        { nx: 0.71, w: 0.042, topNy: 0.70, botNy: 0.98 },
+      ],
+      bridges: [
+        { nx: 0.29, w: 0.072, ny: 0.78, h: 0.068 },
+        { nx: 0.50, w: 0.076, ny: 0.86, h: 0.072 },
+        { nx: 0.71, w: 0.072, ny: 0.78, h: 0.068 },
+        { nx: 0.71, w: 0.068, ny: 0.91, h: 0.062 },
+      ],
+      vapourVents: [
+        { nx: 0.24, ny: 0.80, r: 44, machine: true },
+        { nx: 0.50, ny: 0.80, r: 46, machine: true },
+        { nx: 0.76, ny: 0.80, r: 44, machine: true },
+      ],
+      watchers: [
+        {
+          kind: 'golem',
+          waypoints: [
+            { nx: 0.34, ny: 0.76 },
+            { nx: 0.66, ny: 0.76 },
+          ],
+          speed: 64,
+          pursuitSpeed: 108,
+          detectRange: 72,
+          alertRange: 145,
+        },
+      ],
+      spotlights: [
+        { originNx: 0.20, originNy: 0.68, lengthRatio: 0.34, halfAngle: 0.13, minAngle: Math.PI * 0.20, maxAngle: Math.PI * 0.62, speed: 0.52, reverseFreq: 0.22 },
+        { originNx: 0.42, originNy: 0.67, lengthRatio: 0.36, halfAngle: 0.12, minAngle: Math.PI * 0.28, maxAngle: Math.PI * 0.74, speed: 0.44, reverseFreq: 0.31 },
+        { originNx: 0.58, originNy: 0.67, lengthRatio: 0.36, halfAngle: 0.12, minAngle: Math.PI * 0.26, maxAngle: Math.PI * 0.72, speed: 0.46, reverseFreq: 0.27 },
+        { originNx: 0.80, originNy: 0.68, lengthRatio: 0.34, halfAngle: 0.13, minAngle: Math.PI * 0.38, maxAngle: Math.PI * 0.80, speed: 0.50, reverseFreq: 0.25 },
       ],
     }),
     Object.freeze({
@@ -2999,12 +3034,15 @@
       this.world.levelWatchers = (def.watchers || []).map((wt) => {
         const start = wt.waypoints[0];
         return {
+          kind: wt.kind || 'watcher',
           waypoints: wt.waypoints,
           wpIndex: 1 % wt.waypoints.length,
           x: this.renderer.width * start.nx,
           y: this.renderer.height * start.ny,
           speed: wt.speed,
+          pursuitSpeed: wt.pursuitSpeed || wt.speed,
           detectRange: wt.detectRange,
+          alertRange: wt.alertRange || wt.detectRange * 1.4,
           stunTimer: 0,
           alert: false,
         };
@@ -3587,18 +3625,30 @@
           continue;
         }
 
-        // Slow patrol movement between waypoints
-        const target = gw.waypoints[gw.wpIndex];
-        const tx = target.nx * w;
-        const ty = target.ny * h;
-        const dx = tx - gw.x;
-        const dy = ty - gw.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 6) {
-          gw.wpIndex = (gw.wpIndex + 1) % gw.waypoints.length;
+        // Slow patrol movement (or faster pursuit for Glacier Golem in alert range)
+        const distToPlayer = CollisionSystem.distance(p.x, p.y, gw.x, gw.y);
+        const effAlertRange = inVapour ? gw.alertRange * 0.35 : isStealth ? gw.alertRange * 0.55 : gw.alertRange;
+        if (gw.kind === 'golem' && distToPlayer <= effAlertRange) {
+          gw.alert = true;
+          const pdx = p.x - gw.x;
+          const pdy = p.y - gw.y;
+          if (distToPlayer > 1) {
+            gw.x += (pdx / distToPlayer) * gw.pursuitSpeed * dt;
+            gw.y += (pdy / distToPlayer) * gw.pursuitSpeed * dt;
+          }
         } else {
-          gw.x += (dx / dist) * gw.speed * dt;
-          gw.y += (dy / dist) * gw.speed * dt;
+          const target = gw.waypoints[gw.wpIndex];
+          const tx = target.nx * w;
+          const ty = target.ny * h;
+          const dx = tx - gw.x;
+          const dy = ty - gw.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 6) {
+            gw.wpIndex = (gw.wpIndex + 1) % gw.waypoints.length;
+          } else {
+            gw.x += (dx / dist) * gw.speed * dt;
+            gw.y += (dy / dist) * gw.speed * dt;
+          }
         }
 
         // Short detection range (reduced in stealth / hidden in vapour)
@@ -3620,7 +3670,10 @@
         const sp = allSpotlights[s];
         const mid = (sp.minAngle + sp.maxAngle) * 0.5;
         const amp = (sp.maxAngle - sp.minAngle) * 0.5;
-        sp.angle = mid + Math.sin(this.world.elapsed * sp.speed + s * 1.4) * amp;
+        const phase = sp.reverseFreq
+          ? this.world.elapsed * sp.speed + Math.sin(this.world.elapsed * sp.reverseFreq) * 2.2
+          : this.world.elapsed * sp.speed + s * 1.4;
+        sp.angle = mid + Math.sin(phase) * amp;
         sp.alert = false;
 
         if (!inVapour && !isStealth) {
