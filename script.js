@@ -2810,6 +2810,7 @@
       this.bestScore = 0;
       this.hasSavedProfile = false;
       this.unlockedLevels = 1;
+      this.achievements = new Set();
       this._loadProfile();
       this.score = 0;
       this.health = 100;
@@ -2861,6 +2862,7 @@
         hudPurity: document.getElementById('hud-purity'),
         hudTemp: document.getElementById('hud-temp'),
         hudDetect: document.getElementById('hud-detect'),
+        hudAch: document.getElementById('hud-ach'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -3190,6 +3192,14 @@
       }
     }
 
+    unlockAchievement(id, label) {
+      if (this.achievements.has(id)) return;
+      this.achievements.add(id);
+      this.score += 150;
+      this._saveProfile();
+      this.showToast(`ACHIEVEMENT: ${label} (+150)`, 1.8);
+    }
+
     _syncLevelButtons() {
       const lvlBtns = [this.ui.btnLvl1, this.ui.btnLvl2, this.ui.btnLvl3, this.ui.btnLvl4, this.ui.btnLvl5];
       for (let i = 0; i < lvlBtns.length; i++) {
@@ -3371,6 +3381,9 @@
           if (data.bestScore >= 0) {
             this.bestScore = data.bestScore;
           }
+          if (Array.isArray(data.achievements)) {
+            this.achievements = new Set(data.achievements);
+          }
         }
       } catch (_) { /* ignore storage errors */ }
     }
@@ -3385,6 +3398,7 @@
           unlockedLevels: this.unlockedLevels,
           bestScore: this.bestScore,
           lastLevel: this.levelIndex,
+          achievements: Array.from(this.achievements),
         }));
       } catch (_) { /* ignore storage errors */ }
     }
@@ -3473,6 +3487,7 @@
               this.world.elixirsPurified += 1;
               this.score += 250;
               this.world.interactCount += 1;
+              this.unlockAchievement('PURE_ALCHEMIST', 'PURE ALCHEMIST');
               this.audio.playChime(987.77, 0.34, 0.065);
               this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} (+250)`, 1.5);
             }
@@ -3493,6 +3508,7 @@
             this.world.vaporBursts.push({ x: vx, y: vy, radius: 10, rgb, life: 1 });
             this.score += 50;
             this.world.interactCount += 1;
+            this.unlockAchievement('FIRST_VAPOR', 'FIRST VAPOR');
             this.audio.playChime(698.46, 0.28, 0.06);
             this.showToast(`VAPOR ${this.world.vaporCollected}/${this.world.vaporRequired} (+50)`, 1.4);
             return;
@@ -3505,6 +3521,8 @@
         this.world.interactBurst = 1.0;
         if (this.objectives.completeAltar()) {
           this.score += 500;
+          if (this.health >= 100) this.unlockAchievement('GHOST_WALKER', 'GHOST WALKER');
+          if (this.levelIndex + 1 >= LEVEL_DEFS.length) this.unlockAchievement('SANCTUM_HERO', 'SANCTUM HERO');
           this.health = Math.min(100, this.health + 25);
           const nextIdx = this.levelIndex + 1;
           if (nextIdx < LEVEL_DEFS.length && nextIdx + 1 > this.unlockedLevels) {
@@ -3550,6 +3568,7 @@
       this.world.pulseCooldown = CONFIG.ICE_PULSE_COOLDOWN;
       this.world.pulseCount += 1;
       this.world.flaskTemp = Math.max(18, this.world.flaskTemp - 22);
+      this.unlockAchievement('PULSE_MASTER', 'PULSE MASTER');
       if (this.world.flaskTemp < 70) this.world.tempWarned = false;
       this.audio.playChime(783.99, 0.28, 0.06);
       this.showToast('ICE PULSE · COOLED', 1.1);
@@ -3909,6 +3928,7 @@
           this.world.purifyProgress = 0;
           this.world.elixirsPurified += 1;
           this.score += 250;
+          this.unlockAchievement('PURE_ALCHEMIST', 'PURE ALCHEMIST');
           this.audio.playChime(987.77, 0.32, 0.06);
           this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} (+250)`, 1.5);
         }
@@ -4301,6 +4321,9 @@
         if (this.ui.hudDetect.style) {
           this.ui.hudDetect.style.color = det >= 70 ? '#ff6b6b' : det >= 40 ? '#ffd68c' : '#72e4ff';
         }
+      }
+      if (this.ui.hudAch && this.state !== GameState.TITLE) {
+        this.ui.hudAch.textContent = `${this.achievements.size}/5`;
       }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
