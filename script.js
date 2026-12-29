@@ -1,6 +1,9 @@
 /* ==========================================================================
-   Glacier Alembic — Core Game Engine (Phase 1: Project Setup)
-   Provides: Config, State Machine, InputManager, AudioEngine, Renderer,
+   Glacier Alembic — Core Game Engine (Phase 2: Graphics & Environment)
+   Provides: Config, State Machine, InputManager, AudioEngine,
+             Procedural Frozen World Renderer (Glaciers, Snow Mountains,
+             Ice Cavern, Frozen Lake, Depth Parallax, Volumetric Lighting,
+             Glacial Lightning, 3-Layer Snow Particles & Animations),
              and Fixed-Timestep Main Loop.
    ========================================================================== */
 
@@ -15,27 +18,57 @@
     FIXED_DT: 1 / 60,
     MAX_FRAME_DT: 0.05,
     MAX_DPR: 2,
-    SNOW_COUNT: 90,
+    HORIZON_RATIO: 0.67,
+    PARALLAX_STRENGTH: 28,
+    SNOW_FAR_COUNT: 55,
+    SNOW_MID_COUNT: 65,
+    SNOW_NEAR_COUNT: 28,
+    MOTE_COUNT: 24,
+    STAR_COUNT: 110,
+    CLOUD_COUNT: 10,
     BUBBLE_COUNT: 26,
-    TRAIL_LENGTH: 18,
+    MIST_COUNT: 7,
+    GLINT_COUNT: 38,
+    CRACK_COUNT: 16,
+    TRAIL_LENGTH: 22,
     ESSENCE_SPEED: 340,
     ESSENCE_DRAG: 0.88,
+    LIGHTNING_MIN_DELAY: 5.5,
+    LIGHTNING_MAX_DELAY: 11.5,
     COLORS: Object.freeze({
-      skyTop: '#040a14',
-      skyMid: '#0a1f36',
-      skyBottom: '#143656',
-      auroraA: 'rgba(84, 230, 255, 0.14)',
-      auroraB: 'rgba(130, 255, 214, 0.10)',
-      ridgeFar: '#0b2036',
-      ridgeMid: '#0e2842',
-      ridgeNear: '#133250',
-      groundTop: '#163a5c',
-      groundBottom: '#071423',
-      frostBright: '#d9f8ff',
+      skyTop: '#030812',
+      skyMid: '#081b30',
+      skyLow: '#11304f',
+      skyHorizon: '#1c4a6b',
+      moonCore: '#f2fcff',
+      moonShade: '#b8dcf0',
+      ridgeFarShadow: '#0a1f34',
+      ridgeFarLight: '#285275',
+      ridgeMidShadow: '#0c2640',
+      ridgeMidLight: '#36688d',
+      ridgeNearShadow: '#0e2d48',
+      ridgeNearLight: '#497fa3',
+      snowCap: '#d7f3ff',
+      snowCapShadow: '#6ba2c4',
+      glacierDark: '#0b2c44',
+      glacierMid: '#1c5a7f',
+      glacierLight: '#58b7d9',
+      glacierEdge: '#c8f6ff',
+      lakeTop: '#113654',
+      lakeMid: '#0b2740',
+      lakeDeep: '#051526',
+      cavernDark: '#051221',
+      cavernMid: '#0d2b45',
+      cavernRim: '#70dffb',
+      frostBright: '#dff9ff',
       frostCyan: '#72e4ff',
+      frostAqua: '#4ff0d8',
       frostBlue: '#38a5d8',
       brassGold: '#e8b86d',
+      brassBright: '#ffdca0',
       brassDark: '#7a5a2b',
+      emberCore: '#ffd68c',
+      emberGlow: 'rgba(242, 158, 76, 0.42)',
     }),
   });
 
@@ -49,8 +82,19 @@
   });
 
   /**
-   * Lightweight helper math utilities.
+   * Deterministic Mulberry32 PRNG so world geometry never jitters or flickers.
    */
+  function createRng(seed) {
+    let a = seed >>> 0;
+    return function next() {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   function clamp(value, min, max) {
     return value < min ? min : value > max ? max : value;
   }
@@ -67,6 +111,197 @@
   }
 
   /**
+   * Builds a jagged lightning bolt polyline with optional branch forks.
+   */
+  function buildLightningBolt(startX, startY, endX, endY, jitter, rng, depth) {
+    const segments = [];
+    const main = [{ x: startX, y: startY }];
+    const steps = depth === 0 ? 12 : 6;
+    const dx = endX - startX;
+    const dy = endY - startY;
+
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const offset = (rng() - 0.5) * jitter * (1 - Math.abs(t - 0.5) * 0.6);
+      const pt = {
+        x: startX + dx * t + offset,
+        y: startY + dy * t + (rng() - 0.5) * 0.015,
+      };
+      main.push(pt);
+
+      if (depth === 0 && i > 1 && i < steps - 2 && rng() < 0.36) {
+        const dir = rng() < 0.5 ? -1 : 1;
+        const forkEndX = pt.x + dir * (0.04 + rng() * 0.08);
+        const forkEndY = pt.y + 0.08 + rng() * 0.14;
+        const child = buildLightningBolt(pt.x, pt.y, forkEndX, forkEndY, jitter * 0.55, rng, 1);
+        for (let c = 0; c < child.length; c++) {
+          segments.push(child[c]);
+        }
+      }
+    }
+    main.push({ x: endX, y: endY });
+    segments.unshift({ points: main, main: depth === 0 });
+    return segments;
+  }
+
+  /**
+   * Generates a deterministic mountain range profile of peaks and valleys.
+   */
+  function createMountainRange(rng, pointCount, minHeight, maxHeight, snowLine) {
+    const peaks = [];
+    for (let i = 0; i <= pointCount; i++) {
+      const t = i / pointCount;
+      const isValleyCenter = Math.abs(t - 0.5) < 0.18;
+      const valleyFactor = isValleyCenter ? 0.58 + Math.abs(t - 0.5) * 2.1 : 1;
+      const h = (minHeight + rng() * (maxHeight - minHeight)) * valleyFactor;
+      const ridgeSkew = (rng() - 0.5) * 0.04;
+      peaks.push({
+        t,
+        height: h,
+        ridgeSkew,
+        snowLine: snowLine + (rng() - 0.5) * 0.14,
+      });
+    }
+    return peaks;
+  }
+
+  /**
+   * Generates crystalline glacier cliffs & spires flanking the frozen lake.
+   */
+  function createGlaciers(rng) {
+    const list = [];
+    const specs = [
+      // Left glacier wall & spires
+      { x: 0.04, w: 0.14, h: 0.34, side: -1, tilt: 0.08 },
+      { x: 0.12, w: 0.11, h: 0.25, side: -1, tilt: 0.12 },
+      { x: 0.20, w: 0.08, h: 0.17, side: -1, tilt: 0.14 },
+      { x: 0.27, w: 0.055, h: 0.11, side: -1, tilt: 0.10 },
+      // Right glacier wall & spires
+      { x: 0.96, w: 0.14, h: 0.35, side: 1, tilt: -0.09 },
+      { x: 0.88, w: 0.11, h: 0.26, side: 1, tilt: -0.11 },
+      { x: 0.80, w: 0.08, h: 0.18, side: 1, tilt: -0.13 },
+      { x: 0.73, w: 0.055, h: 0.115, side: 1, tilt: -0.09 },
+    ];
+
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      list.push({
+        x: s.x + (rng() - 0.5) * 0.015,
+        w: s.w,
+        h: s.h,
+        side: s.side,
+        tilt: s.tilt,
+        shimmerPhase: rng() * Math.PI * 2,
+        facetSplit: 0.38 + rng() * 0.24,
+        ridgeY: 0.28 + rng() * 0.22,
+      });
+    }
+    return list;
+  }
+
+  /**
+   * Generates hanging icicles along the upper ice cavern arch.
+   */
+  function createCavernIcicles(rng) {
+    const icicles = [];
+    const count = 42;
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const edgeWeight = Math.pow(Math.abs(t - 0.5) * 2, 1.45);
+      const length = 0.028 + edgeWeight * 0.11 + rng() * 0.048;
+      const width = 0.008 + edgeWeight * 0.014 + rng() * 0.01;
+      icicles.push({
+        x: t + (rng() - 0.5) * 0.012,
+        length,
+        width,
+        archDrop: edgeWeight * 0.14,
+        phase: rng() * Math.PI * 2,
+        hasDrip: rng() < 0.28,
+        dripSpeed: 0.18 + rng() * 0.24,
+      });
+    }
+    return icicles;
+  }
+
+  /**
+   * Generates foreground crystalline ice stalagmites framing lower corners.
+   */
+  function createCavernSpikes(rng) {
+    const spikes = [];
+    const placements = [
+      { x: -0.02, w: 0.09, h: 0.29, skew: 0.04 },
+      { x: 0.06, w: 0.075, h: 0.21, skew: 0.06 },
+      { x: 0.13, w: 0.055, h: 0.13, skew: 0.05 },
+      { x: 0.19, w: 0.04, h: 0.085, skew: 0.03 },
+      { x: 1.02, w: 0.09, h: 0.30, skew: -0.04 },
+      { x: 0.94, w: 0.075, h: 0.22, skew: -0.06 },
+      { x: 0.87, w: 0.055, h: 0.14, skew: -0.05 },
+      { x: 0.81, w: 0.04, h: 0.09, skew: -0.03 },
+    ];
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      spikes.push({
+        x: p.x,
+        w: p.w,
+        h: p.h,
+        skew: p.skew,
+        split: 0.4 + rng() * 0.2,
+        phase: rng() * Math.PI * 2,
+      });
+    }
+    return spikes;
+  }
+
+  /**
+   * Generates branching frozen lake fracture lines in normalized lake coordinates.
+   */
+  function createLakeCracks(rng) {
+    const cracks = [];
+    for (let i = 0; i < CONFIG.CRACK_COUNT; i++) {
+      const pts = [];
+      let cx = 0.06 + rng() * 0.88;
+      let cy = 0.08 + rng() * 0.82;
+      const steps = 4 + Math.floor(rng() * 4);
+      let angle = (rng() < 0.5 ? 0 : Math.PI) + (rng() - 0.5) * 0.9;
+      pts.push({ x: cx, y: cy });
+      for (let s = 0; s < steps; s++) {
+        angle += (rng() - 0.5) * 0.85;
+        const len = 0.028 + rng() * 0.05;
+        cx = clamp(cx + Math.cos(angle) * len, 0.02, 0.98);
+        cy = clamp(cy + Math.sin(angle) * len * 0.55, 0.04, 0.96);
+        pts.push({ x: cx, y: cy });
+      }
+      cracks.push({
+        pts,
+        alpha: 0.18 + rng() * 0.28,
+        width: 0.7 + rng() * 1.1,
+      });
+    }
+    return cracks;
+  }
+
+  /**
+   * Generates a single depth layer of snow particles.
+   */
+  function createSnowLayer(rng, count, speedMin, speedMax, radiusMin, radiusMax, alphaMin, alphaMax, driftScale) {
+    const flakes = [];
+    for (let i = 0; i < count; i++) {
+      flakes.push({
+        x: rng(),
+        y: rng(),
+        speedY: speedMin + rng() * (speedMax - speedMin),
+        driftX: (rng() - 0.5) * driftScale,
+        swayAmp: 0.004 + rng() * driftScale * 0.45,
+        swayFreq: 0.7 + rng() * 1.5,
+        phase: rng() * Math.PI * 2,
+        radius: radiusMin + rng() * (radiusMax - radiusMin),
+        alpha: alphaMin + rng() * (alphaMax - alphaMin),
+      });
+    }
+    return flakes;
+  }
+
+  /**
    * Manages keyboard and pointer input with per-frame edge detection.
    */
   class InputManager {
@@ -79,6 +314,8 @@
       this.pointer = {
         x: 0,
         y: 0,
+        nx: 0.5,
+        ny: 0.5,
         active: false,
         down: false,
         justPressed: false,
@@ -151,6 +388,8 @@
       const rect = this.target.getBoundingClientRect();
       this.pointer.x = event.clientX - rect.left;
       this.pointer.y = event.clientY - rect.top;
+      this.pointer.nx = rect.width > 0 ? clamp(this.pointer.x / rect.width, 0, 1) : 0.5;
+      this.pointer.ny = rect.height > 0 ? clamp(this.pointer.y / rect.height, 0, 1) : 0.5;
     }
 
     _handlePointerMove(event) {
@@ -217,7 +456,7 @@
   }
 
   /**
-   * Minimal Web Audio sound stub for state feedback chimes.
+   * Lightweight Web Audio sound engine for state chimes and distant thunder.
    */
   class AudioEngine {
     constructor() {
@@ -271,10 +510,35 @@
         // Ignore audio errors on restricted devices.
       }
     }
+
+    playThunder(intensity) {
+      if (this.muted || !this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        const dur = 1.6;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(68, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + dur);
+
+        const peak = clamp((intensity || 0.6) * 0.08, 0.015, 0.09);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(peak, now + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+      } catch (_) {
+        // Ignore audio errors on restricted devices.
+      }
+    }
   }
 
   /**
-   * Procedural 2D Canvas renderer for the Glacier Alembic scene.
+   * Procedural 2D Canvas renderer for the layered Glacier Alembic frozen world.
    */
   class Renderer {
     constructor(canvas) {
@@ -310,205 +574,764 @@
       const w = this.width;
       const h = this.height;
       const t = world.elapsed;
+      const horizonY = h * CONFIG.HORIZON_RATIO;
+      const flash = world.lightning.flash;
+      const camX = world.camera.x;
+      const camY = world.camera.y;
 
-      this._drawSky(ctx, w, h);
-      this._drawAurora(ctx, w, h, t);
-      this._drawStars(ctx, w, h, world.stars, t);
-      this._drawMountainLayer(ctx, w, h, h * 0.66, 0.12, CONFIG.COLORS.ridgeFar, 0.0032, 1.1);
-      this._drawMountainLayer(ctx, w, h, h * 0.72, 0.10, CONFIG.COLORS.ridgeMid, 0.0046, 2.7);
-      this._drawMountainLayer(ctx, w, h, h * 0.78, 0.075, CONFIG.COLORS.ridgeNear, 0.0062, 4.3);
-      this._drawGround(ctx, w, h);
-      this._drawAlembic(ctx, w, h, world, t);
+      // 1. Sky & Celestial Bodies
+      this._drawSky(ctx, w, h, horizonY, flash);
+      this._drawStars(ctx, w, h, world.stars, t, camX, camY, flash);
+      this._drawMoon(ctx, w, h, t, camX, camY, flash);
+      this._drawAurora(ctx, w, h, horizonY, t, camX, flash);
+      this._drawStormClouds(ctx, w, h, world.clouds, t, camX, flash);
 
-      if (state === GameState.PLAYING || state === GameState.PAUSED) {
-        this._drawEssence(ctx, world.essence, t);
+      // 2. Distant Atmospheric Lightning Bolts (behind mountain peaks)
+      if (world.lightning.boltAlpha > 0.01 && world.lightning.bolts.length > 0) {
+        this._drawLightningBolts(ctx, w, h, world.lightning, camX * 0.25);
       }
 
-      this._drawSnow(ctx, w, h, world.snow);
-      this._drawVignette(ctx, w, h);
+      // 3. Multi-layer Snow-Capped Mountains with Aerial Haze
+      this._drawMountainRange(
+        ctx, w, h, horizonY - h * 0.015, world.mountains.far,
+        CONFIG.COLORS.ridgeFarShadow, CONFIG.COLORS.ridgeFarLight,
+        camX * 0.18, camY * 0.12, flash, 0.25
+      );
+      this._drawHazeBand(ctx, w, horizonY - h * 0.12, h * 0.16, 0.18 + flash * 0.14);
+
+      this._drawMountainRange(
+        ctx, w, h, horizonY + h * 0.004, world.mountains.mid,
+        CONFIG.COLORS.ridgeMidShadow, CONFIG.COLORS.ridgeMidLight,
+        camX * 0.34, camY * 0.2, flash, 0.55
+      );
+      this._drawHazeBand(ctx, w, horizonY - h * 0.08, h * 0.12, 0.22 + flash * 0.16);
+
+      this._drawMountainRange(
+        ctx, w, h, horizonY + h * 0.016, world.mountains.near,
+        CONFIG.COLORS.ridgeNearShadow, CONFIG.COLORS.ridgeNearLight,
+        camX * 0.5, camY * 0.26, flash, 0.85
+      );
+
+      // 4. Midground Glaciers & Crystalline Spires
+      this._drawGlaciers(ctx, w, h, horizonY, world.glaciers, t, camX * 0.65, flash);
+
+      // 5. Volumetric Moon/Cavern Light Shafts
+      this._drawLightShafts(ctx, w, h, horizonY, t, camX * 0.4, flash);
+
+      // 6. Far Snowfall Layer
+      this._drawSnowLayer(ctx, w, h, world.snowFar, camX * 0.25, t, false);
+
+      // 7. Reflective Frozen Lake & Surface Details
+      this._drawFrozenLake(ctx, w, h, horizonY, world, state, t, camX, flash);
+
+      // 8. Drifting Frost Mist Banks
+      this._drawMistBanks(ctx, w, h, horizonY, world.mistBanks, t, camX * 0.5, flash);
+
+      // 9. Centerpiece Glacial Dais & Alembic Vessel
+      this._drawAlembicAltar(ctx, w, h, horizonY, world, t, camX * 0.72, flash);
+
+      // 10. Interactive Essence Orb + Dynamic Light Pool
+      if (state === GameState.PLAYING || state === GameState.PAUSED) {
+        this._drawEssence(ctx, world.essence, horizonY, t);
+      }
+
+      // 11. Midground Snow & Luminous Aurora Motes
+      this._drawSnowLayer(ctx, w, h, world.snowMid, camX * 0.6, t, false);
+      this._drawMotes(ctx, w, h, world.motes, t, camX * 0.75);
+
+      // 12. Foreground Framing Ice Cavern Arch, Icicles & Stalagmites
+      this._drawIceCavern(ctx, w, h, world, t, camX * 1.15, camY * 0.55, flash);
+
+      // 13. Near Bokeh Snowfall Layer
+      this._drawSnowLayer(ctx, w, h, world.snowNear, camX * 1.35, t, true);
+
+      // 14. Post Atmosphere (Lightning Flash Sheen & Vignette)
+      this._drawAtmospherePost(ctx, w, h, flash);
     }
 
-    _drawSky(ctx, w, h) {
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
+    _drawSky(ctx, w, h, horizonY, flash) {
+      const grad = ctx.createLinearGradient(0, 0, 0, horizonY);
       grad.addColorStop(0, CONFIG.COLORS.skyTop);
-      grad.addColorStop(0.55, CONFIG.COLORS.skyMid);
-      grad.addColorStop(1, CONFIG.COLORS.skyBottom);
+      grad.addColorStop(0.45, CONFIG.COLORS.skyMid);
+      grad.addColorStop(0.82, CONFIG.COLORS.skyLow);
+      grad.addColorStop(1, CONFIG.COLORS.skyHorizon);
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, w, horizonY + 8);
+
+      if (flash > 0.01) {
+        const fGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+        fGrad.addColorStop(0, `rgba(170, 228, 255, ${(flash * 0.42).toFixed(3)})`);
+        fGrad.addColorStop(0.65, `rgba(114, 210, 255, ${(flash * 0.28).toFixed(3)})`);
+        fGrad.addColorStop(1, `rgba(180, 240, 255, ${(flash * 0.14).toFixed(3)})`);
+        ctx.fillStyle = fGrad;
+        ctx.fillRect(0, 0, w, horizonY + 8);
+      }
     }
 
-    _drawAurora(ctx, w, h, t) {
+    _drawStars(ctx, w, h, stars, t, camX, camY, flash) {
       ctx.save();
-      const bands = [
-        { base: h * 0.22, amp: h * 0.055, speed: 0.45, color: CONFIG.COLORS.auroraA, phase: 0 },
-        { base: h * 0.30, amp: h * 0.045, speed: 0.32, color: CONFIG.COLORS.auroraB, phase: 2.1 },
-      ];
-
-      for (let b = 0; b < bands.length; b++) {
-        const band = bands[b];
+      const dim = clamp(1 - flash * 0.55, 0.35, 1);
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const sx = s.x * w + camX * 0.06;
+        const sy = s.y * h * 0.52 + camY * 0.04;
+        const alpha = (0.2 + 0.65 * (0.5 + 0.5 * Math.sin(t * s.twinkleSpeed + s.phase))) * dim;
+        ctx.fillStyle = `rgba(${s.r}, ${s.g}, ${s.b}, ${alpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.moveTo(0, band.base);
-        const steps = 16;
+        ctx.arc(sx, sy, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawMoon(ctx, w, h, t, camX, camY, flash) {
+      const mx = w * 0.72 + camX * 0.08;
+      const my = h * 0.19 + camY * 0.06;
+      const r = clamp(Math.min(w, h) * 0.056, 28, 52);
+
+      ctx.save();
+      // Wide atmospheric halo
+      const pulse = 1 + Math.sin(t * 0.7) * 0.03 + flash * 0.18;
+      const halo = ctx.createRadialGradient(mx, my, r * 0.6, mx, my, r * 5.2 * pulse);
+      halo.addColorStop(0, 'rgba(220, 248, 255, 0.42)');
+      halo.addColorStop(0.28, 'rgba(114, 220, 255, 0.16)');
+      halo.addColorStop(0.6, 'rgba(56, 140, 200, 0.06)');
+      halo.addColorStop(1, 'rgba(10, 30, 52, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(mx, my, r * 5.2 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Moon disc
+      const disc = ctx.createRadialGradient(mx - r * 0.25, my - r * 0.25, r * 0.15, mx, my, r);
+      disc.addColorStop(0, CONFIG.COLORS.moonCore);
+      disc.addColorStop(0.72, '#d8f1fc');
+      disc.addColorStop(1, CONFIG.COLORS.moonShade);
+      ctx.fillStyle = disc;
+      ctx.beginPath();
+      ctx.arc(mx, my, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Soft lunar maria shading
+      ctx.fillStyle = 'rgba(118, 165, 198, 0.24)';
+      ctx.beginPath();
+      ctx.arc(mx + r * 0.22, my - r * 0.12, r * 0.26, 0, Math.PI * 2);
+      ctx.arc(mx - r * 0.24, my + r * 0.22, r * 0.18, 0, Math.PI * 2);
+      ctx.arc(mx + r * 0.08, my + r * 0.34, r * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawAurora(ctx, w, h, horizonY, t, camX, flash) {
+      ctx.save();
+      const ribbons = [
+        { base: h * 0.19, amp: h * 0.048, curtain: h * 0.14, speed: 0.38, phase: 0.2, c1: 'rgba(79, 240, 216, 0.16)', c2: 'rgba(84, 200, 255, 0.0)' },
+        { base: h * 0.26, amp: h * 0.04, curtain: h * 0.12, speed: 0.27, phase: 2.3, c1: 'rgba(92, 224, 255, 0.14)', c2: 'rgba(156, 124, 255, 0.0)' },
+        { base: h * 0.31, amp: h * 0.032, curtain: h * 0.10, speed: 0.44, phase: 4.1, c1: 'rgba(128, 255, 212, 0.11)', c2: 'rgba(72, 160, 220, 0.0)' },
+      ];
+      const boost = 1 + flash * 0.35;
+
+      for (let b = 0; b < ribbons.length; b++) {
+        const rb = ribbons[b];
+        const steps = 20;
+        ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
-          const x = (i / steps) * w;
-          const wave = Math.sin(i * 0.55 + t * band.speed + band.phase) * band.amp;
-          ctx.lineTo(x, band.base + wave);
+          const x = (i / steps) * (w + 160) - 80 + camX * 0.1;
+          const wave = Math.sin(i * 0.48 + t * rb.speed + rb.phase) * rb.amp +
+                       Math.cos(i * 0.9 - t * rb.speed * 0.7) * (rb.amp * 0.32);
+          if (i === 0) ctx.moveTo(x, rb.base + wave);
+          else ctx.lineTo(x, rb.base + wave);
         }
-        ctx.lineTo(w, band.base + band.amp * 2.4);
-        ctx.lineTo(0, band.base + band.amp * 2.4);
+        for (let i = steps; i >= 0; i--) {
+          const x = (i / steps) * (w + 160) - 80 + camX * 0.1;
+          const wave = Math.sin(i * 0.48 + t * rb.speed + rb.phase) * rb.amp +
+                       Math.cos(i * 0.9 - t * rb.speed * 0.7) * (rb.amp * 0.32);
+          const heightMod = 0.75 + 0.35 * Math.sin(i * 0.75 + t * 0.6 + rb.phase);
+          ctx.lineTo(x, Math.min(horizonY, rb.base + wave + rb.curtain * heightMod * boost));
+        }
         ctx.closePath();
 
-        const grad = ctx.createLinearGradient(0, band.base - band.amp, 0, band.base + band.amp * 2.4);
-        grad.addColorStop(0, 'rgba(114, 228, 255, 0)');
-        grad.addColorStop(0.45, band.color);
-        grad.addColorStop(1, 'rgba(114, 228, 255, 0)');
+        const grad = ctx.createLinearGradient(0, rb.base - rb.amp, 0, rb.base + rb.curtain * 1.2);
+        grad.addColorStop(0, rb.c2);
+        grad.addColorStop(0.35, rb.c1);
+        grad.addColorStop(0.75, 'rgba(79, 240, 216, 0.05)');
+        grad.addColorStop(1, rb.c2);
         ctx.fillStyle = grad;
         ctx.fill();
       }
       ctx.restore();
     }
 
-    _drawStars(ctx, w, h, stars, t) {
+    _drawStormClouds(ctx, w, h, clouds, t, camX, flash) {
       ctx.save();
-      for (let i = 0; i < stars.length; i++) {
-        const s = stars[i];
-        const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.twinkleSpeed + s.phase));
-        ctx.fillStyle = `rgba(217, 248, 255, ${alpha.toFixed(3)})`;
+      for (let i = 0; i < clouds.length; i++) {
+        const c = clouds[i];
+        const cx = ((c.x + t * c.speed) % 1.3 - 0.15) * w + camX * 0.14;
+        const cy = c.y * h;
+        const rx = c.w * w;
+        const ry = c.h * h;
+
+        const grad = ctx.createRadialGradient(cx, cy, rx * 0.05, cx, cy, rx);
+        const litAlpha = c.alpha + flash * 0.16;
+        if (flash > 0.08) {
+          grad.addColorStop(0, `rgba(175, 228, 255, ${litAlpha.toFixed(3)})`);
+        } else {
+          grad.addColorStop(0, `rgba(22, 52, 82, ${c.alpha.toFixed(3)})`);
+        }
+        grad.addColorStop(1, 'rgba(8, 24, 44, 0)');
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(s.x * w, s.y * h * 0.58, s.radius, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    _drawMountainLayer(ctx, w, h, baseY, peakRatio, color, freq, seed) {
+    _drawLightningBolts(ctx, w, h, lightning, offsetX) {
+      const alpha = lightning.boltAlpha;
       ctx.save();
-      ctx.fillStyle = color;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Origin sky bloom at top of strike
+      const originX = lightning.originX * w + offsetX;
+      const originY = lightning.originY * h;
+      const bloom = ctx.createRadialGradient(originX, originY, 4, originX, originY, w * 0.28);
+      bloom.addColorStop(0, `rgba(218, 248, 255, ${(alpha * 0.65).toFixed(3)})`);
+      bloom.addColorStop(0.35, `rgba(92, 214, 255, ${(alpha * 0.26).toFixed(3)})`);
+      bloom.addColorStop(1, 'rgba(40, 120, 190, 0)');
+      ctx.fillStyle = bloom;
       ctx.beginPath();
-      ctx.moveTo(0, h);
-
-      const segments = 22;
-      for (let i = 0; i <= segments; i++) {
-        const x = (i / segments) * w;
-        const ridge =
-          Math.abs(Math.sin(x * freq + seed)) * 0.65 +
-          Math.abs(Math.cos(x * freq * 1.9 + seed * 1.7)) * 0.35;
-        const y = baseY - ridge * h * peakRatio;
-        ctx.lineTo(x, y);
-      }
-
-      ctx.lineTo(w, h);
-      ctx.closePath();
+      ctx.arc(originX, originY, w * 0.28, 0, Math.PI * 2);
       ctx.fill();
+
+      for (let b = 0; b < lightning.bolts.length; b++) {
+        const seg = lightning.bolts[b];
+        const pts = seg.points;
+        if (!pts || pts.length < 2) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x * w + offsetX, pts[0].y * h);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x * w + offsetX, pts[i].y * h);
+        }
+
+        // Outer cyan glow pass
+        ctx.strokeStyle = `rgba(110, 224, 255, ${(alpha * (seg.main ? 0.58 : 0.34)).toFixed(3)})`;
+        ctx.lineWidth = seg.main ? 8 : 3.5;
+        ctx.stroke();
+
+        // Crisp electric core pass
+        ctx.strokeStyle = `rgba(240, 252, 255, ${(alpha * (seg.main ? 0.98 : 0.72)).toFixed(3)})`;
+        ctx.lineWidth = seg.main ? 2.4 : 1.1;
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    _drawGround(ctx, w, h) {
-      const groundY = h * 0.79;
-      const grad = ctx.createLinearGradient(0, groundY, 0, h);
-      grad.addColorStop(0, CONFIG.COLORS.groundTop);
-      grad.addColorStop(1, CONFIG.COLORS.groundBottom);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, groundY, w, h - groundY);
+    _drawMountainRange(ctx, w, h, baseY, peaks, shadowColor, lightColor, offsetX, offsetY, flash, snowStrength) {
+      ctx.save();
+      const pad = 120;
+      const span = w + pad * 2;
+      const yShift = offsetY;
 
-      // Subtle horizon ice sheen
-      ctx.strokeStyle = 'rgba(130, 224, 255, 0.26)';
-      ctx.lineWidth = 1.5;
+      // Shadowed main mountain silhouette
       ctx.beginPath();
-      ctx.moveTo(0, groundY);
-      ctx.lineTo(w, groundY);
-      ctx.stroke();
+      ctx.moveTo(-pad + offsetX, h);
+      for (let i = 0; i < peaks.length; i++) {
+        const p = peaks[i];
+        const px = -pad + p.t * span + offsetX;
+        const py = baseY - p.height * h + yShift;
+        ctx.lineTo(px, py);
+      }
+      ctx.lineTo(w + pad + offsetX, h);
+      ctx.closePath();
+      ctx.fillStyle = shadowColor;
+      ctx.fill();
+
+      // Moonlit / storm-lit right facets & snow caps
+      for (let i = 0; i < peaks.length - 1; i++) {
+        const p0 = peaks[i];
+        const p1 = peaks[i + 1];
+        const x0 = -pad + p0.t * span + offsetX;
+        const y0 = baseY - p0.height * h + yShift;
+        const x1 = -pad + p1.t * span + offsetX;
+        const y1 = baseY - p1.height * h + yShift;
+
+        // Higher peak casts lit facet towards the moon on the right
+        if (p0.height > p1.height) {
+          const midX = x0 + (x1 - x0) * (0.48 + p0.ridgeSkew);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.lineTo(midX, baseY + yShift + 12);
+          ctx.closePath();
+
+          const litGrad = ctx.createLinearGradient(x0, y0, x1, baseY + yShift);
+          litGrad.addColorStop(0, lightColor);
+          litGrad.addColorStop(1, shadowColor);
+          ctx.fillStyle = litGrad;
+          ctx.fill();
+
+          // Snow cap on upper lit face
+          const capY = lerp(y0, y1, p0.snowLine);
+          const capX = lerp(x0, x1, p0.snowLine);
+          const capInnerX = lerp(x0, midX, p0.snowLine * 0.9);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(capX, capY);
+          ctx.lineTo(capInnerX, capY + 10);
+          ctx.closePath();
+          const capAlpha = clamp(snowStrength * 0.65 + flash * 0.25, 0.15, 0.92);
+          ctx.fillStyle = `rgba(215, 243, 255, ${capAlpha.toFixed(3)})`;
+          ctx.fill();
+        } else if (p1.height > p0.height) {
+          // Subtle backlit left edge snow rim
+          const capX = lerp(x1, x0, 0.24);
+          const capY = lerp(y1, y0, 0.24);
+          ctx.strokeStyle = `rgba(170, 224, 248, ${(snowStrength * 0.34 + flash * 0.3).toFixed(3)})`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(capX, capY);
+          ctx.stroke();
+        }
+      }
+
+      // Subtle lightning rim outline across crest
+      if (flash > 0.08) {
+        ctx.beginPath();
+        for (let i = 0; i < peaks.length; i++) {
+          const p = peaks[i];
+          const px = -pad + p.t * span + offsetX;
+          const py = baseY - p.height * h + yShift;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = `rgba(215, 248, 255, ${(flash * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    _drawAlembic(ctx, w, h, world, t) {
-      const cx = w * 0.5;
-      const baseY = h * 0.79;
-      const scale = clamp(Math.min(w, h) / 720, 0.65, 1.3);
-      const bob = Math.sin(t * 1.6) * 4 * scale;
-      const bulbY = baseY - 120 * scale + bob;
-      const bulbR = 72 * scale;
+    _drawHazeBand(ctx, w, y, height, alpha) {
+      const grad = ctx.createLinearGradient(0, y, 0, y + height);
+      grad.addColorStop(0, 'rgba(30, 74, 108, 0)');
+      grad.addColorStop(0.55, `rgba(108, 182, 218, ${alpha.toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(20, 56, 86, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, y, w, height);
+    }
+
+    _drawGlaciers(ctx, w, h, horizonY, glaciers, t, offsetX, flash) {
+      ctx.save();
+      for (let i = 0; i < glaciers.length; i++) {
+        const g = glaciers[i];
+        const baseX = g.x * w + offsetX;
+        const baseY = horizonY + 8;
+        const gw = g.w * w;
+        const gh = g.h * h;
+        const apexX = baseX + g.tilt * w * 0.35;
+        const apexY = baseY - gh;
+
+        const leftX = baseX - gw * 0.55;
+        const rightX = baseX + gw * 0.55;
+        const midX = lerp(leftX, rightX, g.facetSplit);
+        const shoulderY = lerp(apexY, baseY, g.ridgeY);
+
+        // Dark subsurface teal facet
+        const darkGrad = ctx.createLinearGradient(apexX, apexY, baseX, baseY);
+        darkGrad.addColorStop(0, CONFIG.COLORS.glacierLight);
+        darkGrad.addColorStop(0.42, CONFIG.COLORS.glacierMid);
+        darkGrad.addColorStop(1, CONFIG.COLORS.glacierDark);
+
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(rightX, baseY);
+        ctx.lineTo(leftX, baseY);
+        ctx.closePath();
+        ctx.fillStyle = darkGrad;
+        ctx.fill();
+
+        // Translucent sunlit crystal face
+        const shimmer = 0.08 * Math.sin(t * 1.1 + g.shimmerPhase) + flash * 0.25;
+        const lightGrad = ctx.createLinearGradient(apexX, apexY, midX, baseY);
+        lightGrad.addColorStop(0, `rgba(205, 248, 255, ${(0.78 + shimmer * 0.5).toFixed(3)})`);
+        lightGrad.addColorStop(0.45, `rgba(88, 198, 232, ${(0.58 + shimmer * 0.5).toFixed(3)})`);
+        lightGrad.addColorStop(1, 'rgba(20, 74, 112, 0.72)');
+
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        if (g.side < 0) {
+          ctx.lineTo(rightX, baseY);
+          ctx.lineTo(midX, baseY);
+          ctx.lineTo(lerp(apexX, midX, 0.35), shoulderY);
+        } else {
+          ctx.lineTo(leftX, baseY);
+          ctx.lineTo(midX, baseY);
+          ctx.lineTo(lerp(apexX, midX, 0.35), shoulderY);
+        }
+        ctx.closePath();
+        ctx.fillStyle = lightGrad;
+        ctx.fill();
+
+        // Internal crystalline fracture line
+        ctx.strokeStyle = `rgba(217, 250, 255, ${(0.35 + flash * 0.4).toFixed(3)})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(lerp(apexX, midX, 0.35), shoulderY);
+        ctx.lineTo(midX, baseY);
+        ctx.stroke();
+
+        // Bright beveled outer edge
+        ctx.strokeStyle = `rgba(210, 248, 255, ${(0.48 + flash * 0.42).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(g.side < 0 ? rightX : leftX, baseY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawLightShafts(ctx, w, h, horizonY, t, offsetX, flash) {
+      ctx.save();
+      const originX = w * 0.68 + offsetX;
+      const originY = 0;
+      const shafts = [
+        { targetX: w * 0.34, width: w * 0.14, alpha: 0.055, speed: 0.35, phase: 0 },
+        { targetX: w * 0.50, width: w * 0.18, alpha: 0.075, speed: 0.25, phase: 1.9 },
+        { targetX: w * 0.63, width: w * 0.11, alpha: 0.045, speed: 0.42, phase: 3.4 },
+      ];
+
+      for (let i = 0; i < shafts.length; i++) {
+        const s = shafts[i];
+        const sway = Math.sin(t * s.speed + s.phase) * 28;
+        const a = s.alpha * (0.85 + 0.25 * Math.sin(t * 0.6 + s.phase)) + flash * 0.06;
+        const tx = s.targetX + sway + offsetX * 0.4;
+
+        const grad = ctx.createLinearGradient(originX, originY, tx, horizonY + 80);
+        grad.addColorStop(0, `rgba(180, 238, 255, ${(a * 1.1).toFixed(3)})`);
+        grad.addColorStop(0.65, `rgba(114, 220, 255, ${(a * 0.45).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(114, 220, 255, 0)');
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(originX - s.width * 0.22, originY);
+        ctx.lineTo(originX + s.width * 0.22, originY);
+        ctx.lineTo(tx + s.width * 0.68, horizonY + 90);
+        ctx.lineTo(tx - s.width * 0.52, horizonY + 90);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawFrozenLake(ctx, w, h, horizonY, world, state, t, camX, flash) {
+      const lakeH = h - horizonY;
+      ctx.save();
+
+      // Base translucent glacial lake gradient
+      const lakeGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+      lakeGrad.addColorStop(0, CONFIG.COLORS.lakeTop);
+      lakeGrad.addColorStop(0.35, CONFIG.COLORS.lakeMid);
+      lakeGrad.addColorStop(1, CONFIG.COLORS.lakeDeep);
+      ctx.fillStyle = lakeGrad;
+      ctx.fillRect(0, horizonY, w, lakeH);
+
+      // Clip interior ice effects to lake surface
+      ctx.beginPath();
+      ctx.rect(0, horizonY, w, lakeH);
+      ctx.clip();
+
+      // Reflected aurora wash on the frozen ice
+      const auroraReflX = w * 0.5 + Math.sin(t * 0.35) * w * 0.14 + camX * 0.15;
+      const auroraRefl = ctx.createRadialGradient(auroraReflX, horizonY + lakeH * 0.25, 10, auroraReflX, horizonY + lakeH * 0.32, w * 0.48);
+      auroraRefl.addColorStop(0, `rgba(79, 240, 216, ${(0.16 + flash * 0.14).toFixed(3)})`);
+      auroraRefl.addColorStop(0.55, `rgba(72, 180, 240, ${(0.08 + flash * 0.1).toFixed(3)})`);
+      auroraRefl.addColorStop(1, 'rgba(8, 28, 48, 0)');
+      ctx.fillStyle = auroraRefl;
+      ctx.fillRect(0, horizonY, w, lakeH);
+
+      // Reflected moon shimmer path
+      const moonX = w * 0.72 + camX * 0.12;
+      const moonPath = ctx.createLinearGradient(moonX, horizonY, moonX, h);
+      moonPath.addColorStop(0, `rgba(218, 248, 255, ${(0.24 + flash * 0.2).toFixed(3)})`);
+      moonPath.addColorStop(0.5, 'rgba(130, 216, 250, 0.08)');
+      moonPath.addColorStop(1, 'rgba(12, 40, 66, 0)');
+      ctx.fillStyle = moonPath;
+      ctx.beginPath();
+      ctx.moveTo(moonX - w * 0.03, horizonY);
+      ctx.lineTo(moonX + w * 0.03, horizonY);
+      ctx.lineTo(moonX + w * 0.14, h);
+      ctx.lineTo(moonX - w * 0.14, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Horizontal ice shimmer bands
+      for (let i = 0; i < 8; i++) {
+        const yRatio = (i + 0.5) / 8;
+        const sy = horizonY + Math.pow(yRatio, 1.35) * lakeH;
+        const wave = Math.sin(t * 1.4 + i * 1.3) * 26;
+        const rw = w * (0.04 + yRatio * 0.08);
+        ctx.fillStyle = `rgba(220, 248, 255, ${(0.06 + 0.04 * Math.sin(t * 2 + i)).toFixed(3)})`;
+        ctx.fillRect(moonX + wave - rw * 0.5, sy, rw, 1.5 + yRatio * 2);
+      }
+
+      // Reflected alembic cyan & amber glow beneath dais
+      const cx = w * 0.5 + camX * 0.72;
+      const daisY = horizonY + lakeH * 0.31;
+      const vesselRefl = ctx.createRadialGradient(cx, daisY + 42, 8, cx, daisY + 58, Math.min(w, h) * 0.24);
+      vesselRefl.addColorStop(0, 'rgba(114, 228, 255, 0.34)');
+      vesselRefl.addColorStop(0.45, 'rgba(232, 184, 109, 0.14)');
+      vesselRefl.addColorStop(1, 'rgba(8, 28, 48, 0)');
+      ctx.fillStyle = vesselRefl;
+      ctx.beginPath();
+      ctx.ellipse(cx, daisY + 56, Math.min(w, h) * 0.25, lakeH * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Reflected dynamic essence orb on ice surface
+      if (state === GameState.PLAYING || state === GameState.PAUSED) {
+        const ex = world.essence.x;
+        const ey = world.essence.y >= horizonY
+          ? Math.min(h - 12, world.essence.y + 18)
+          : clamp(horizonY + (horizonY - world.essence.y) * 0.35 + 14, horizonY + 14, h - 18);
+        const eRefl = ctx.createRadialGradient(ex, ey, 2, ex, ey, 80);
+        eRefl.addColorStop(0, 'rgba(190, 246, 255, 0.26)');
+        eRefl.addColorStop(0.5, 'rgba(232, 184, 109, 0.12)');
+        eRefl.addColorStop(1, 'rgba(114, 228, 255, 0)');
+        ctx.fillStyle = eRefl;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 82, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subsurface branching ice cracks
+      for (let i = 0; i < world.lakeCracks.length; i++) {
+        const crack = world.lakeCracks[i];
+        const pts = crack.pts;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x * w + camX * 0.65, horizonY + pts[0].y * lakeH);
+        for (let p = 1; p < pts.length; p++) {
+          ctx.lineTo(pts[p].x * w + camX * 0.65, horizonY + pts[p].y * lakeH);
+        }
+        ctx.strokeStyle = `rgba(3, 14, 26, ${(crack.alpha * 0.85).toFixed(3)})`;
+        ctx.lineWidth = crack.width + 1.2;
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(196, 242, 255, ${(crack.alpha + flash * 0.22).toFixed(3)})`;
+        ctx.lineWidth = crack.width;
+        ctx.stroke();
+      }
+
+      // Twinkling frost surface glints
+      for (let i = 0; i < world.lakeGlints.length; i++) {
+        const g = world.lakeGlints[i];
+        const pulse = Math.pow(0.5 + 0.5 * Math.sin(t * g.speed + g.phase), 6);
+        if (pulse < 0.12) continue;
+        const gx = g.x * w + camX * (0.45 + g.y * 0.45);
+        const gy = horizonY + g.y * lakeH;
+        ctx.fillStyle = `rgba(232, 252, 255, ${(pulse * 0.85).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(gx, gy, g.radius * (0.8 + pulse * 0.8), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Distant shoreline snow bank edge
+      const shoreGrad = ctx.createLinearGradient(0, horizonY - 4, 0, horizonY + 14);
+      shoreGrad.addColorStop(0, `rgba(205, 240, 255, ${(0.5 + flash * 0.35).toFixed(3)})`);
+      shoreGrad.addColorStop(1, 'rgba(60, 140, 190, 0)');
+      ctx.fillStyle = shoreGrad;
+      ctx.fillRect(0, horizonY, w, 14);
+
+      ctx.restore();
+    }
+
+    _drawMistBanks(ctx, w, h, horizonY, mistBanks, t, offsetX, flash) {
+      ctx.save();
+      const lakeH = h - horizonY;
+      for (let i = 0; i < mistBanks.length; i++) {
+        const m = mistBanks[i];
+        const mx = ((m.x + t * m.speed) % 1.4 - 0.2) * w + offsetX;
+        const my = horizonY + m.y * lakeH * 0.65;
+        const rx = m.w * w;
+        const ry = m.h * h;
+        const alpha = m.alpha + flash * 0.08;
+        const grad = ctx.createRadialGradient(mx, my, rx * 0.08, mx, my, rx);
+        grad.addColorStop(0, `rgba(182, 232, 252, ${alpha.toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(114, 210, 245, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawAlembicAltar(ctx, w, h, horizonY, world, t, offsetX, flash) {
+      const cx = w * 0.5 + offsetX;
+      const baseY = horizonY + (h - horizonY) * 0.31;
+      const scale = clamp(Math.min(w, h) / 720, 0.62, 1.25);
+      const bob = Math.sin(t * 1.6) * 3.5 * scale;
+      const bulbY = baseY - 122 * scale + bob;
+      const bulbR = 70 * scale;
 
       ctx.save();
 
-      // Ambient glow behind vessel
-      const glow = ctx.createRadialGradient(cx, bulbY, bulbR * 0.15, cx, bulbY, bulbR * 2.8);
-      glow.addColorStop(0, 'rgba(114, 228, 255, 0.32)');
-      glow.addColorStop(0.5, 'rgba(56, 165, 216, 0.12)');
-      glow.addColorStop(1, 'rgba(10, 31, 54, 0)');
-      ctx.fillStyle = glow;
+      // Carved hexagonal glacial dais rising from the frozen lake
+      const daisW = 132 * scale;
+      const daisH = 26 * scale;
+      const daisTopY = baseY - 6 * scale;
+
+      // Dais contact glow on lake
+      ctx.fillStyle = 'rgba(2, 10, 20, 0.5)';
       ctx.beginPath();
-      ctx.arc(cx, bulbY, bulbR * 2.8, 0, Math.PI * 2);
+      ctx.ellipse(cx, baseY + 18 * scale, daisW * 1.06, 20 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Brass tripod pedestal
-      ctx.strokeStyle = CONFIG.COLORS.brassGold;
-      ctx.lineWidth = 4 * scale;
-      ctx.lineCap = 'round';
+      // Dais front beveled rock-ice faces
       ctx.beginPath();
-      ctx.moveTo(cx - 56 * scale, baseY + 10 * scale);
-      ctx.lineTo(cx - 32 * scale, bulbY + bulbR * 0.85);
-      ctx.moveTo(cx + 56 * scale, baseY + 10 * scale);
-      ctx.lineTo(cx + 32 * scale, bulbY + bulbR * 0.85);
+      ctx.moveTo(cx - daisW, daisTopY);
+      ctx.lineTo(cx - daisW * 0.72, daisTopY + daisH + 6 * scale);
+      ctx.lineTo(cx + daisW * 0.72, daisTopY + daisH + 6 * scale);
+      ctx.lineTo(cx + daisW, daisTopY);
+      ctx.closePath();
+      const daisFront = ctx.createLinearGradient(0, daisTopY, 0, daisTopY + daisH + 6 * scale);
+      daisFront.addColorStop(0, '#1e5b82');
+      daisFront.addColorStop(1, '#092036');
+      ctx.fillStyle = daisFront;
+      ctx.fill();
+
+      // Dais top glossy frost ellipse
+      ctx.beginPath();
+      ctx.ellipse(cx, daisTopY, daisW, 18 * scale, 0, 0, Math.PI * 2);
+      const daisTopGrad = ctx.createLinearGradient(cx - daisW, daisTopY, cx + daisW, daisTopY);
+      daisTopGrad.addColorStop(0, '#2a6f96');
+      daisTopGrad.addColorStop(0.5, '#7ccfe8');
+      daisTopGrad.addColorStop(1, '#26658b');
+      ctx.fillStyle = daisTopGrad;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(218, 250, 255, ${(0.55 + flash * 0.35).toFixed(3)})`;
+      ctx.lineWidth = 1.6 * scale;
       ctx.stroke();
 
-      // Ground contact shadow
-      ctx.fillStyle = 'rgba(2, 8, 16, 0.45)';
+      // Warm ambient burner ember glow behind vessel tripod
+      const emberPulse = 0.88 + 0.16 * Math.sin(t * 5.2) + 0.08 * Math.sin(t * 11.7);
+      const ember = ctx.createRadialGradient(
+        cx, baseY - 26 * scale, 3 * scale,
+        cx, baseY - 26 * scale, 68 * scale * emberPulse
+      );
+      ember.addColorStop(0, 'rgba(255, 224, 152, 0.72)');
+      ember.addColorStop(0.35, CONFIG.COLORS.emberGlow);
+      ember.addColorStop(1, 'rgba(232, 140, 56, 0)');
+      ctx.fillStyle = ember;
       ctx.beginPath();
-      ctx.ellipse(cx, baseY + 10 * scale, 68 * scale, 10 * scale, 0, 0, Math.PI * 2);
+      ctx.arc(cx, baseY - 26 * scale, 68 * scale * emberPulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // Pedestal burner ring
-      ctx.fillStyle = CONFIG.COLORS.brassDark;
+      // Soft cyan aura halo around the alembic bulb
+      const aura = ctx.createRadialGradient(cx, bulbY, bulbR * 0.12, cx, bulbY, bulbR * 3.1);
+      aura.addColorStop(0, 'rgba(128, 240, 255, 0.36)');
+      aura.addColorStop(0.45, 'rgba(56, 175, 226, 0.14)');
+      aura.addColorStop(1, 'rgba(10, 31, 54, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(cx, bulbY, bulbR * 3.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Catch basin on right side of dais with concentric ripples
+      const basinX = cx + 104 * scale;
+      const basinY = daisTopY - 2 * scale;
+      ctx.fillStyle = 'rgba(12, 42, 68, 0.82)';
       ctx.strokeStyle = CONFIG.COLORS.brassGold;
+      ctx.lineWidth = 2 * scale;
+      ctx.beginPath();
+      ctx.ellipse(basinX, basinY, 22 * scale, 7 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      for (let i = 0; i < world.ripples.length; i++) {
+        const rp = world.ripples[i];
+        const a = (1 - rp.progress) * 0.7;
+        ctx.strokeStyle = `rgba(170, 246, 255, ${a.toFixed(3)})`;
+        ctx.lineWidth = 1.4 * scale;
+        ctx.beginPath();
+        ctx.ellipse(basinX, basinY, (4 + rp.progress * 17) * scale, (1.4 + rp.progress * 5.2) * scale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Brass tripod legs
+      ctx.strokeStyle = CONFIG.COLORS.brassGold;
+      ctx.lineWidth = 4.2 * scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 56 * scale, daisTopY + 2 * scale);
+      ctx.lineTo(cx - 32 * scale, bulbY + bulbR * 0.84);
+      ctx.moveTo(cx + 56 * scale, daisTopY + 2 * scale);
+      ctx.lineTo(cx + 32 * scale, bulbY + bulbR * 0.84);
+      ctx.moveTo(cx, daisTopY + 6 * scale);
+      ctx.lineTo(cx, bulbY + bulbR * 0.92);
+      ctx.stroke();
+
+      // Burner flame crystal
+      ctx.fillStyle = CONFIG.COLORS.emberCore;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10 * scale, daisTopY - 2 * scale);
+      ctx.quadraticCurveTo(cx, daisTopY - 34 * scale * emberPulse, cx + 10 * scale, daisTopY - 2 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      // Pedestal brass ring
+      ctx.fillStyle = CONFIG.COLORS.brassDark;
+      ctx.strokeStyle = CONFIG.COLORS.brassBright;
       ctx.lineWidth = 2 * scale;
       ctx.beginPath();
       ctx.ellipse(cx, bulbY + bulbR * 0.88, 38 * scale, 8 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Glass alembic spout (swan neck)
-      ctx.strokeStyle = 'rgba(195, 242, 255, 0.58)';
-      ctx.lineWidth = 10 * scale;
+      // Glass swan-neck condensing spout curving over the catch basin
+      ctx.strokeStyle = 'rgba(205, 246, 255, 0.66)';
+      ctx.lineWidth = 9.5 * scale;
       ctx.beginPath();
-      ctx.moveTo(cx, bulbY - bulbR - 46 * scale);
+      ctx.moveTo(cx, bulbY - bulbR - 44 * scale);
       ctx.bezierCurveTo(
-        cx + 8 * scale,
-        bulbY - bulbR - 98 * scale,
-        cx + 128 * scale,
-        bulbY - bulbR - 72 * scale,
-        cx + 136 * scale,
-        bulbY - 12 * scale
+        cx + 8 * scale, bulbY - bulbR - 98 * scale,
+        cx + 104 * scale, bulbY - bulbR - 66 * scale,
+        basinX, bulbY - 12 * scale
       );
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(114, 228, 255, 0.22)';
-      ctx.lineWidth = 5 * scale;
+      ctx.strokeStyle = 'rgba(114, 228, 255, 0.28)';
+      ctx.lineWidth = 4.5 * scale;
       ctx.stroke();
 
-      // Distilling droplet falling from spout
-      const dropProgress = (t * 0.65) % 1;
-      const dropY = bulbY - 6 * scale + dropProgress * (baseY - (bulbY - 6 * scale));
-      ctx.fillStyle = `rgba(145, 240, 255, ${(1 - dropProgress * 0.6).toFixed(3)})`;
+      // Animated distilling droplet falling into catch basin
+      const dropProgress = world.dropProgress;
+      const dropY = bulbY - 8 * scale + dropProgress * (basinY - (bulbY - 8 * scale));
+      ctx.fillStyle = `rgba(176, 248, 255, ${(1 - dropProgress * 0.4).toFixed(3)})`;
       ctx.beginPath();
-      ctx.arc(cx + 136 * scale, dropY, 4.5 * scale * (1 - dropProgress * 0.3), 0, Math.PI * 2);
+      ctx.arc(basinX, dropY, 4.4 * scale * (1 - dropProgress * 0.25), 0, Math.PI * 2);
       ctx.fill();
 
-      // Liquid clipped inside glass bulb
+      // Liquid clipped inside crystal alembic bulb
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, bulbY, bulbR - 3 * scale, 0, Math.PI * 2);
       ctx.clip();
 
-      const liquidTop = bulbY + 6 * scale;
+      const liquidTop = bulbY + 4 * scale;
       const liquidGrad = ctx.createLinearGradient(0, liquidTop - 16 * scale, 0, bulbY + bulbR);
-      liquidGrad.addColorStop(0, 'rgba(140, 242, 255, 0.85)');
-      liquidGrad.addColorStop(0.55, 'rgba(56, 165, 216, 0.78)');
-      liquidGrad.addColorStop(1, 'rgba(18, 66, 112, 0.92)');
+      liquidGrad.addColorStop(0, 'rgba(160, 248, 255, 0.9)');
+      liquidGrad.addColorStop(0.5, 'rgba(56, 178, 228, 0.82)');
+      liquidGrad.addColorStop(1, 'rgba(18, 66, 114, 0.94)');
 
       ctx.beginPath();
       ctx.moveTo(cx - bulbR, bulbY + bulbR);
       for (let x = -bulbR; x <= bulbR; x += 8) {
-        const wave = Math.sin(x * 0.06 + t * 2.8) * 5 * scale;
+        const wave = Math.sin(x * 0.065 + t * 2.9) * 5 * scale;
         ctx.lineTo(cx + x, liquidTop + wave);
       }
       ctx.lineTo(cx + bulbR, bulbY + bulbR);
@@ -516,82 +1339,100 @@
       ctx.fillStyle = liquidGrad;
       ctx.fill();
 
-      // Rising condensation bubbles
+      // Rising luminescent condensation bubbles
       for (let i = 0; i < world.bubbles.length; i++) {
         const b = world.bubbles[i];
         const bx = cx + b.ox * bulbR * 0.72;
-        const by = bulbY + bulbR * 0.85 - b.progress * bulbR * 1.1;
-        ctx.fillStyle = `rgba(217, 248, 255, ${(b.alpha * (1 - b.progress * 0.5)).toFixed(3)})`;
+        const by = bulbY + bulbR * 0.86 - b.progress * bulbR * 1.18;
+        ctx.fillStyle = `rgba(225, 252, 255, ${(b.alpha * (1 - b.progress * 0.45)).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(bx, by, b.radius * scale, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
-      // Bulb glass rim & neck
+      // Crystal bulb shell
       const glassGrad = ctx.createRadialGradient(
-        cx - bulbR * 0.3,
-        bulbY - bulbR * 0.3,
-        bulbR * 0.1,
-        cx,
-        bulbY,
-        bulbR
+        cx - bulbR * 0.3, bulbY - bulbR * 0.3, bulbR * 0.1,
+        cx, bulbY, bulbR
       );
-      glassGrad.addColorStop(0, 'rgba(235, 252, 255, 0.25)');
-      glassGrad.addColorStop(0.7, 'rgba(114, 228, 255, 0.06)');
-      glassGrad.addColorStop(1, 'rgba(217, 248, 255, 0.42)');
+      glassGrad.addColorStop(0, 'rgba(240, 253, 255, 0.3)');
+      glassGrad.addColorStop(0.68, 'rgba(114, 228, 255, 0.07)');
+      glassGrad.addColorStop(1, 'rgba(217, 248, 255, 0.48)');
       ctx.fillStyle = glassGrad;
       ctx.beginPath();
       ctx.arc(cx, bulbY, bulbR, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(217, 248, 255, 0.72)';
-      ctx.lineWidth = 2.5 * scale;
+      ctx.strokeStyle = 'rgba(222, 250, 255, 0.78)';
+      ctx.lineWidth = 2.4 * scale;
       ctx.stroke();
 
-      // Alembic neck collar
+      // Alembic brass collar & glass neck
       ctx.fillStyle = CONFIG.COLORS.brassGold;
       ctx.fillRect(cx - 18 * scale, bulbY - bulbR - 8 * scale, 36 * scale, 10 * scale);
-      ctx.strokeStyle = 'rgba(217, 248, 255, 0.7)';
+      ctx.strokeStyle = 'rgba(222, 250, 255, 0.74)';
       ctx.lineWidth = 2 * scale;
-      ctx.strokeRect(cx - 12 * scale, bulbY - bulbR - 46 * scale, 24 * scale, 38 * scale);
+      ctx.strokeRect(cx - 12 * scale, bulbY - bulbR - 44 * scale, 24 * scale, 36 * scale);
+
+      // Gentle steam wisps rising from neck
+      for (let i = 0; i < 3; i++) {
+        const sp = ((t * 0.35 + i * 0.33) % 1);
+        const sx = cx + Math.sin(t * 1.4 + i * 2.1) * 14 * scale * sp;
+        const sy = bulbY - bulbR - 48 * scale - sp * 58 * scale;
+        ctx.fillStyle = `rgba(210, 246, 255, ${((1 - sp) * 0.2).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, (6 + sp * 16) * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Specular glass highlight arc
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.lineWidth = 3.5 * scale;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 3.6 * scale;
       ctx.beginPath();
-      ctx.arc(cx, bulbY, bulbR * 0.78, Math.PI * 1.08, Math.PI * 1.46);
+      ctx.arc(cx, bulbY, bulbR * 0.78, Math.PI * 1.08, Math.PI * 1.48);
       ctx.stroke();
 
       ctx.restore();
     }
 
-    _drawEssence(ctx, essence, t) {
+    _drawEssence(ctx, essence, horizonY, t) {
       ctx.save();
 
-      // Trail
+      // Soft environmental illumination halo cast by orb
+      const lightR = 115 + Math.sin(t * 4) * 10;
+      const envGlow = ctx.createRadialGradient(essence.x, essence.y, 4, essence.x, essence.y, lightR);
+      envGlow.addColorStop(0, 'rgba(170, 246, 255, 0.24)');
+      envGlow.addColorStop(0.5, 'rgba(79, 224, 240, 0.08)');
+      envGlow.addColorStop(1, 'rgba(79, 224, 240, 0)');
+      ctx.fillStyle = envGlow;
+      ctx.beginPath();
+      ctx.arc(essence.x, essence.y, lightR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing trail
       for (let i = 0; i < essence.trail.length; i++) {
         const pt = essence.trail[i];
         const ratio = (i + 1) / essence.trail.length;
-        ctx.fillStyle = `rgba(114, 228, 255, ${(ratio * 0.35).toFixed(3)})`;
+        ctx.fillStyle = `rgba(114, 232, 255, ${(ratio * 0.36).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, ratio * 10, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, ratio * 10.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      const pulse = 1 + Math.sin(t * 6) * 0.12;
+      // Inner pulsing aurora-gold core
+      const pulse = 1 + Math.sin(t * 6.5) * 0.12;
       const outerR = 26 * pulse;
       const grad = ctx.createRadialGradient(essence.x, essence.y, 2, essence.x, essence.y, outerR);
       grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.32, '#aef1ff');
-      grad.addColorStop(0.65, 'rgba(232, 184, 109, 0.45)');
+      grad.addColorStop(0.32, '#b4f4ff');
+      grad.addColorStop(0.68, 'rgba(232, 184, 109, 0.48)');
       grad.addColorStop(1, 'rgba(114, 228, 255, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(essence.x, essence.y, outerR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Core spark
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(essence.x, essence.y, 5.5, 0, Math.PI * 2);
@@ -600,30 +1441,184 @@
       ctx.restore();
     }
 
-    _drawSnow(ctx, w, h, snow) {
+    _drawSnowLayer(ctx, w, h, flakes, offsetX, t, bokeh) {
       ctx.save();
-      for (let i = 0; i < snow.length; i++) {
-        const p = snow[i];
-        ctx.fillStyle = `rgba(217, 248, 255, ${p.alpha.toFixed(3)})`;
+      for (let i = 0; i < flakes.length; i++) {
+        const p = flakes[i];
+        const sway = Math.sin(t * p.swayFreq + p.phase) * p.swayAmp;
+        const x = ((p.x + sway + offsetX / w) % 1 + 1) % 1 * w;
+        const y = p.y * h;
+
+        if (bokeh) {
+          const grad = ctx.createRadialGradient(x, y, 0, x, y, p.radius * 2.1);
+          grad.addColorStop(0, `rgba(235, 252, 255, ${(p.alpha * 0.85).toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(180, 236, 255, ${(p.alpha * 0.25).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(180, 236, 255, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x, y, p.radius * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = `rgba(222, 248, 255, ${p.alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawMotes(ctx, w, h, motes, t, offsetX) {
+      ctx.save();
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i];
+        const mx = m.x * w + Math.sin(t * m.driftFreq + m.phase) * 24 + offsetX;
+        const my = m.y * h + Math.cos(t * m.driftFreq * 0.8 + m.phase) * 16;
+        const pulse = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * m.pulseSpeed + m.phase));
+        const r = m.radius * (0.8 + pulse * 0.6);
+
+        const grad = ctx.createRadialGradient(mx, my, 0, mx, my, r * 3.2);
+        grad.addColorStop(0, `rgba(${m.color}, ${(pulse * 0.72).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${m.color}, 0)`);
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(p.x * w, p.y * h, p.radius, 0, Math.PI * 2);
+        ctx.arc(mx, my, r * 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    _drawVignette(ctx, w, h) {
-      const grad = ctx.createRadialGradient(
-        w * 0.5,
-        h * 0.48,
-        Math.min(w, h) * 0.25,
-        w * 0.5,
-        h * 0.5,
-        Math.max(w, h) * 0.72
+    _drawIceCavern(ctx, w, h, world, t, offsetX, offsetY, flash) {
+      ctx.save();
+      const rimAlpha = clamp(0.32 + flash * 0.45, 0.25, 0.9);
+
+      // Upper framing ice cavern ceiling arch
+      ctx.beginPath();
+      ctx.moveTo(-80, -60);
+      ctx.lineTo(w + 80, -60);
+      ctx.lineTo(w + 80, h * 0.46 + offsetY);
+      ctx.quadraticCurveTo(w * 0.92 + offsetX * 0.5, h * 0.16 + offsetY, w * 0.76 + offsetX * 0.3, h * 0.065 + offsetY);
+      ctx.quadraticCurveTo(w * 0.5 + offsetX * 0.2, h * 0.015 + offsetY, w * 0.24 + offsetX * 0.3, h * 0.065 + offsetY);
+      ctx.quadraticCurveTo(w * 0.08 + offsetX * 0.5, h * 0.16 + offsetY, -80, h * 0.46 + offsetY);
+      ctx.closePath();
+
+      const archGrad = ctx.createLinearGradient(0, 0, 0, h * 0.42);
+      archGrad.addColorStop(0, CONFIG.COLORS.cavernDark);
+      archGrad.addColorStop(0.65, '#09223a');
+      archGrad.addColorStop(1, 'rgba(13, 46, 74, 0.9)');
+      ctx.fillStyle = archGrad;
+      ctx.fill();
+
+      // Luminous inner cyan cavern rim highlight
+      ctx.beginPath();
+      ctx.moveTo(-80, h * 0.46 + offsetY);
+      ctx.quadraticCurveTo(w * 0.08 + offsetX * 0.5, h * 0.16 + offsetY, w * 0.24 + offsetX * 0.3, h * 0.065 + offsetY);
+      ctx.quadraticCurveTo(w * 0.5 + offsetX * 0.2, h * 0.015 + offsetY, w * 0.76 + offsetX * 0.3, h * 0.065 + offsetY);
+      ctx.quadraticCurveTo(w * 0.92 + offsetX * 0.5, h * 0.16 + offsetY, w + 80, h * 0.46 + offsetY);
+      ctx.strokeStyle = `rgba(118, 226, 255, ${rimAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // Hanging icicles along the arch ceiling
+      for (let i = 0; i < world.cavernIcicles.length; i++) {
+        const ic = world.cavernIcicles[i];
+        const ix = ic.x * w + offsetX * (0.35 + Math.abs(ic.x - 0.5) * 0.6);
+        const topY = ic.archDrop * h * 0.85 + offsetY * 0.6 - 6;
+        const tipY = topY + ic.length * h;
+        const halfW = ic.width * w * 0.5;
+
+        // Shadow side
+        ctx.beginPath();
+        ctx.moveTo(ix - halfW, topY);
+        ctx.lineTo(ix + halfW, topY);
+        ctx.lineTo(ix, tipY);
+        ctx.closePath();
+        const ig = ctx.createLinearGradient(ix, topY, ix, tipY);
+        ig.addColorStop(0, '#0b2a46');
+        ig.addColorStop(0.55, '#1d5b80');
+        ig.addColorStop(1, 'rgba(180, 244, 255, 0.88)');
+        ctx.fillStyle = ig;
+        ctx.fill();
+
+        // Translucent highlight edge
+        ctx.strokeStyle = `rgba(200, 246, 255, ${(0.28 + 0.16 * Math.sin(t * 2 + ic.phase) + flash * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(ix - halfW * 0.5, topY + 4);
+        ctx.lineTo(ix, tipY);
+        ctx.stroke();
+
+        // Occasional glistening ice drip glint
+        if (ic.hasDrip) {
+          const dp = (t * ic.dripSpeed + ic.phase) % 1;
+          if (dp < 0.72) {
+            const dy = tipY + dp * 64;
+            ctx.fillStyle = `rgba(210, 250, 255, ${((1 - dp / 0.72) * 0.7).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(ix, dy, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Foreground lower crystalline ice stalagmites framing corners
+      for (let i = 0; i < world.cavernSpikes.length; i++) {
+        const sp = world.cavernSpikes[i];
+        const bx = sp.x * w + offsetX * 0.9;
+        const bw = sp.w * w;
+        const bh = sp.h * h;
+        const apexX = bx + sp.skew * w;
+        const apexY = h - bh + offsetY * 0.5;
+        const leftX = bx - bw * 0.55;
+        const rightX = bx + bw * 0.55;
+        const midX = lerp(leftX, rightX, sp.split);
+
+        // Dark silhouette face
+        ctx.beginPath();
+        ctx.moveTo(leftX, h + 16);
+        ctx.lineTo(apexX, apexY);
+        ctx.lineTo(rightX, h + 16);
+        ctx.closePath();
+        const sg = ctx.createLinearGradient(apexX, apexY, bx, h);
+        sg.addColorStop(0, '#1f648a');
+        sg.addColorStop(0.55, '#0b2842');
+        sg.addColorStop(1, '#040f1c');
+        ctx.fillStyle = sg;
+        ctx.fill();
+
+        // Translucent rim facet catching light
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(midX, h + 16);
+        ctx.lineTo(sp.skew > 0 ? rightX : leftX, h + 16);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(88, 200, 236, ${(0.22 + flash * 0.25).toFixed(3)})`;
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(195, 244, 255, ${(0.38 + flash * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(sp.skew > 0 ? rightX : leftX, h + 16);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    _drawAtmospherePost(ctx, w, h, flash) {
+      if (flash > 0.02) {
+        ctx.fillStyle = `rgba(210, 242, 255, ${(flash * 0.14).toFixed(3)})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      const vig = ctx.createRadialGradient(
+        w * 0.5, h * 0.52, Math.min(w, h) * 0.28,
+        w * 0.5, h * 0.5, Math.max(w, h) * 0.76
       );
-      grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      grad.addColorStop(1, 'rgba(3, 8, 16, 0.58)');
-      ctx.fillStyle = grad;
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, 'rgba(2, 7, 15, 0.56)');
+      ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
     }
   }
@@ -689,49 +1684,144 @@
         dbgDpr: document.getElementById('dbg-dpr'),
         dbgState: document.getElementById('dbg-state'),
         dbgPos: document.getElementById('dbg-pos'),
+        dbgCam: document.getElementById('dbg-cam'),
+        dbgSnow: document.getElementById('dbg-snow'),
+        dbgBolt: document.getElementById('dbg-bolt'),
       };
     }
 
     _createInitialWorld() {
+      const rng = createRng(20261229);
+
+      const starTints = [
+        [226, 248, 255],
+        [182, 228, 255],
+        [255, 242, 214],
+      ];
       const stars = [];
-      for (let i = 0; i < 65; i++) {
+      for (let i = 0; i < CONFIG.STAR_COUNT; i++) {
+        const tint = starTints[i % starTints.length];
         stars.push({
-          x: Math.random(),
-          y: Math.random(),
-          radius: 0.7 + Math.random() * 1.4,
-          twinkleSpeed: 1.2 + Math.random() * 2.4,
-          phase: Math.random() * Math.PI * 2,
+          x: rng(),
+          y: rng(),
+          radius: 0.6 + rng() * 1.45,
+          twinkleSpeed: 1.0 + rng() * 2.6,
+          phase: rng() * Math.PI * 2,
+          r: tint[0],
+          g: tint[1],
+          b: tint[2],
         });
       }
 
-      const snow = [];
-      for (let i = 0; i < CONFIG.SNOW_COUNT; i++) {
-        snow.push({
-          x: Math.random(),
-          y: Math.random(),
-          speedY: 0.03 + Math.random() * 0.065,
-          driftX: (Math.random() - 0.5) * 0.025,
-          radius: 0.9 + Math.random() * 2.1,
-          alpha: 0.2 + Math.random() * 0.55,
+      const clouds = [];
+      for (let i = 0; i < CONFIG.CLOUD_COUNT; i++) {
+        clouds.push({
+          x: rng() * 1.2,
+          y: 0.1 + rng() * 0.28,
+          w: 0.16 + rng() * 0.18,
+          h: 0.04 + rng() * 0.05,
+          speed: 0.004 + rng() * 0.008,
+          alpha: 0.14 + rng() * 0.16,
+        });
+      }
+
+      const mountains = {
+        far: createMountainRange(rng, 18, 0.16, 0.34, 0.34),
+        mid: createMountainRange(rng, 15, 0.12, 0.26, 0.30),
+        near: createMountainRange(rng, 12, 0.08, 0.20, 0.26),
+      };
+
+      const glaciers = createGlaciers(rng);
+      const cavernIcicles = createCavernIcicles(rng);
+      const cavernSpikes = createCavernSpikes(rng);
+      const lakeCracks = createLakeCracks(rng);
+
+      const lakeGlints = [];
+      for (let i = 0; i < CONFIG.GLINT_COUNT; i++) {
+        lakeGlints.push({
+          x: 0.05 + rng() * 0.9,
+          y: 0.06 + rng() * 0.88,
+          speed: 1.4 + rng() * 2.8,
+          phase: rng() * Math.PI * 2,
+          radius: 0.9 + rng() * 1.4,
+        });
+      }
+
+      const mistBanks = [];
+      for (let i = 0; i < CONFIG.MIST_COUNT; i++) {
+        mistBanks.push({
+          x: rng() * 1.3,
+          y: 0.04 + rng() * 0.65,
+          w: 0.18 + rng() * 0.22,
+          h: 0.03 + rng() * 0.04,
+          speed: 0.008 + rng() * 0.012,
+          alpha: 0.06 + rng() * 0.075,
         });
       }
 
       const bubbles = [];
       for (let i = 0; i < CONFIG.BUBBLE_COUNT; i++) {
         bubbles.push({
-          ox: (Math.random() - 0.5) * 1.6,
-          progress: Math.random(),
-          speed: 0.25 + Math.random() * 0.35,
-          radius: 2 + Math.random() * 4,
-          alpha: 0.3 + Math.random() * 0.45,
+          ox: (rng() - 0.5) * 1.6,
+          progress: rng(),
+          speed: 0.24 + rng() * 0.36,
+          radius: 1.8 + rng() * 4.0,
+          alpha: 0.32 + rng() * 0.45,
         });
       }
+
+      const moteColors = ['140, 240, 255', '96, 255, 224', '255, 214, 148'];
+      const motes = [];
+      for (let i = 0; i < CONFIG.MOTE_COUNT; i++) {
+        motes.push({
+          x: 0.16 + rng() * 0.68,
+          y: 0.24 + rng() * 0.58,
+          radius: 1.5 + rng() * 2.4,
+          driftFreq: 0.45 + rng() * 0.85,
+          pulseSpeed: 1.6 + rng() * 2.6,
+          phase: rng() * Math.PI * 2,
+          color: moteColors[i % moteColors.length],
+        });
+      }
+
+      const snowFar = createSnowLayer(rng, CONFIG.SNOW_FAR_COUNT, 0.018, 0.035, 0.7, 1.3, 0.16, 0.32, 0.012);
+      const snowMid = createSnowLayer(rng, CONFIG.SNOW_MID_COUNT, 0.042, 0.085, 1.1, 2.2, 0.32, 0.62, 0.024);
+      const snowNear = createSnowLayer(rng, CONFIG.SNOW_NEAR_COUNT, 0.095, 0.16, 2.4, 4.4, 0.24, 0.48, 0.042);
 
       return {
         elapsed: 0,
         stars,
-        snow,
+        clouds,
+        mountains,
+        glaciers,
+        cavernIcicles,
+        cavernSpikes,
+        lakeCracks,
+        lakeGlints,
+        mistBanks,
         bubbles,
+        motes,
+        snowFar,
+        snowMid,
+        snowNear,
+        dropProgress: 0,
+        ripples: [],
+        lightning: {
+          nextTimer: 3.5,
+          flash: 0,
+          boltAlpha: 0,
+          originX: 0.5,
+          originY: 0.12,
+          bolts: [],
+          strikeCount: 0,
+          rng: createRng(987654),
+        },
+        camera: {
+          x: 0,
+          y: 0,
+          targetX: 0,
+          targetY: 0,
+        },
         essence: {
           x: this.renderer.width * 0.5,
           y: this.renderer.height * 0.42,
@@ -893,6 +1983,24 @@
       this._syncUI();
     }
 
+    triggerLightning() {
+      const l = this.world.lightning;
+      const rng = l.rng;
+      const startX = 0.2 + rng() * 0.6;
+      const startY = 0.04 + rng() * 0.08;
+      const endX = startX + (rng() - 0.5) * 0.14;
+      const endY = CONFIG.HORIZON_RATIO - 0.06 - rng() * 0.1;
+
+      l.originX = startX;
+      l.originY = startY;
+      l.bolts = buildLightningBolt(startX, startY, endX, endY, 0.09, rng, 0);
+      l.flash = 0.92;
+      l.boltAlpha = 1;
+      l.strikeCount += 1;
+      l.nextTimer = CONFIG.LIGHTNING_MIN_DELAY + rng() * (CONFIG.LIGHTNING_MAX_DELAY - CONFIG.LIGHTNING_MIN_DELAY);
+      this.audio.playThunder(0.65);
+    }
+
     _syncUI() {
       const { titleScreen, pauseScreen, hudOverlay, controlsHint, debugOverlay, hudState } = this.ui;
 
@@ -910,6 +2018,10 @@
       }
       if (this.input.wasPressed('KeyM')) {
         this.toggleMute();
+      }
+      if (this.input.wasPressed('KeyL')) {
+        this.audio.unlock();
+        this.triggerLightning();
       }
 
       if (this.state === GameState.TITLE) {
@@ -931,30 +2043,83 @@
       }
     }
 
+    _updateSnowLayer(flakes, dt, wind) {
+      for (let i = 0; i < flakes.length; i++) {
+        const p = flakes[i];
+        p.y += p.speedY * dt;
+        p.x += (p.driftX + wind) * dt;
+
+        if (p.y > 1.04) {
+          p.y = -0.04;
+          p.x = (p.x + 0.37 + i * 0.013) % 1;
+        }
+        if (p.x < -0.04) p.x += 1.08;
+        if (p.x > 1.04) p.x -= 1.08;
+      }
+    }
+
     _updateAmbient(dt) {
       this.world.elapsed += dt;
+      const t = this.world.elapsed;
 
-      for (let i = 0; i < this.world.snow.length; i++) {
-        const p = this.world.snow[i];
-        p.y += p.speedY * dt;
-        p.x += (p.driftX + Math.sin(this.world.elapsed * 0.9 + i) * 0.006) * dt;
+      // Subtle rolling arctic wind gusts
+      const wind = Math.sin(t * 0.28) * 0.016 + Math.sin(t * 0.72) * 0.008;
+      this._updateSnowLayer(this.world.snowFar, dt, wind * 0.4);
+      this._updateSnowLayer(this.world.snowMid, dt, wind);
+      this._updateSnowLayer(this.world.snowNear, dt, wind * 1.6);
 
-        if (p.y > 1.02) {
-          p.y = -0.02;
-          p.x = Math.random();
-        }
-        if (p.x < -0.02) p.x = 1.02;
-        if (p.x > 1.02) p.x = -0.02;
-      }
-
+      // Alembic rising condensation bubbles
       for (let i = 0; i < this.world.bubbles.length; i++) {
         const b = this.world.bubbles[i];
         b.progress += b.speed * dt;
         if (b.progress >= 1) {
           b.progress = 0;
-          b.ox = (Math.random() - 0.5) * 1.6;
+          b.ox = (Math.sin(t * 13.7 + i * 2.1) * 0.8);
         }
       }
+
+      // Alembic falling droplet & basin ripple rings
+      this.world.dropProgress += dt * 0.58;
+      if (this.world.dropProgress >= 1) {
+        this.world.dropProgress = 0;
+        this.world.ripples.push({ progress: 0 });
+        if (this.world.ripples.length > 4) {
+          this.world.ripples.shift();
+        }
+      }
+      for (let i = this.world.ripples.length - 1; i >= 0; i--) {
+        this.world.ripples[i].progress += dt * 0.85;
+        if (this.world.ripples[i].progress >= 1) {
+          this.world.ripples.splice(i, 1);
+        }
+      }
+
+      // Dynamic glacial lightning cycle
+      const l = this.world.lightning;
+      l.nextTimer -= dt;
+      if (l.nextTimer <= 0) {
+        this.triggerLightning();
+      }
+      l.flash = Math.max(0, l.flash - dt * 2.2);
+      l.boltAlpha = Math.max(0, l.boltAlpha - dt * 2.8);
+
+      // Smooth multi-plane parallax camera
+      const cam = this.world.camera;
+      if (this.state === GameState.PLAYING) {
+        const normX = this.renderer.width > 0 ? this.world.essence.x / this.renderer.width - 0.5 : 0;
+        const normY = this.renderer.height > 0 ? this.world.essence.y / this.renderer.height - 0.5 : 0;
+        cam.targetX = -normX * CONFIG.PARALLAX_STRENGTH * 2;
+        cam.targetY = -normY * CONFIG.PARALLAX_STRENGTH * 0.8;
+      } else if (this.input.pointer.active) {
+        cam.targetX = -(this.input.pointer.nx - 0.5) * CONFIG.PARALLAX_STRENGTH * 1.4;
+        cam.targetY = -(this.input.pointer.ny - 0.5) * CONFIG.PARALLAX_STRENGTH * 0.6;
+      } else {
+        cam.targetX = Math.sin(t * 0.25) * 14;
+        cam.targetY = Math.cos(t * 0.18) * 5;
+      }
+      const follow = 1 - Math.exp(-3.5 * dt);
+      cam.x = lerp(cam.x, cam.targetX, follow);
+      cam.y = lerp(cam.y, cam.targetY, follow);
     }
 
     _updateEssence(dt) {
@@ -1013,6 +2178,16 @@
         if (this.ui.dbgState) this.ui.dbgState.textContent = this.state;
         if (this.ui.dbgPos) {
           this.ui.dbgPos.textContent = `${Math.round(this.world.essence.x)}, ${Math.round(this.world.essence.y)}`;
+        }
+        if (this.ui.dbgCam) {
+          this.ui.dbgCam.textContent = `${Math.round(this.world.camera.x)}, ${Math.round(this.world.camera.y)}`;
+        }
+        if (this.ui.dbgSnow) {
+          const totalSnow = this.world.snowFar.length + this.world.snowMid.length + this.world.snowNear.length;
+          this.ui.dbgSnow.textContent = String(totalSnow);
+        }
+        if (this.ui.dbgBolt) {
+          this.ui.dbgBolt.textContent = this.world.lightning.flash > 0.05 ? `FLASH (#${this.world.lightning.strikeCount})` : `CALM (${this.world.lightning.nextTimer.toFixed(1)}s)`;
         }
       }
     }
