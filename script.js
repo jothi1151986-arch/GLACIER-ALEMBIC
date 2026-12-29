@@ -2807,6 +2807,11 @@
       this._fpsFrames = 0;
 
       this.levelIndex = 0;
+      this.unlockedLevels = 1;
+      try {
+        const saved = global.localStorage && Number(global.localStorage.getItem('ga_unlocked_levels'));
+        if (saved >= 1 && saved <= LEVEL_DEFS.length) this.unlockedLevels = saved;
+      } catch (_) { /* ignore storage errors */ }
       this.score = 0;
       this.health = 100;
       this.objectives = new ObjectiveManager(LEVEL_DEFS[0].shards.length);
@@ -2827,6 +2832,7 @@
         gameoverScreen: document.getElementById('gameover-screen'),
         lcEyebrow: document.getElementById('lc-eyebrow'),
         lcSubtitle: document.getElementById('lc-subtitle'),
+        vicSubtitle: document.getElementById('vic-subtitle'),
         hudOverlay: document.getElementById('hud-overlay'),
         controlsHint: document.getElementById('controls-hint'),
         debugOverlay: document.getElementById('debug-overlay'),
@@ -3362,16 +3368,27 @@
         this.world.interactBurst = 1.0;
         if (this.objectives.completeAltar()) {
           this.score += 500;
+          this.health = Math.min(100, this.health + 25);
+          const nextIdx = this.levelIndex + 1;
+          if (nextIdx < LEVEL_DEFS.length && nextIdx + 1 > this.unlockedLevels) {
+            this.unlockedLevels = nextIdx + 1;
+            try {
+              if (global.localStorage) global.localStorage.setItem('ga_unlocked_levels', String(this.unlockedLevels));
+            } catch (_) { /* ignore storage errors */ }
+          }
           this.audio.playChime(783.99, 0.42, 0.07);
           const def = LEVEL_DEFS[this.levelIndex];
-          if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE`;
+          if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE · +500 PTS · +25 HP`;
           if (this.ui.lcSubtitle) {
             const elixirNote = `Score: ${this.score} · Elixirs: ${this.world.elixirsPurified}`;
-            this.ui.lcSubtitle.textContent = this.levelIndex + 1 < LEVEL_DEFS.length
-              ? `${elixirNote} · Next: ${LEVEL_DEFS[this.levelIndex + 1].name}`
+            this.ui.lcSubtitle.textContent = nextIdx < LEVEL_DEFS.length
+              ? `${elixirNote} · Unlocked Level ${nextIdx + 1}: ${LEVEL_DEFS[nextIdx].name}`
               : `${elixirNote} · All chambers distilled!`;
           }
-          if (this.levelIndex + 1 >= LEVEL_DEFS.length) {
+          if (this.ui.vicSubtitle && nextIdx >= LEVEL_DEFS.length) {
+            this.ui.vicSubtitle.textContent = `Final Score: ${this.score} · Health: ${this.health} · All 5 levels cleared!`;
+          }
+          if (nextIdx >= LEVEL_DEFS.length) {
             this.setState(GameState.VICTORY);
           } else {
             this.setState(GameState.LEVEL_COMPLETE);
