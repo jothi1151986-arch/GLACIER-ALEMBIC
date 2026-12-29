@@ -1,0 +1,370 @@
+/* ==========================================================================
+   Glacier Alembic — Stylesheet (Phase 1: Project Setup)
+   ========================================================================== */
+
+:root {
+  --bg-abyss: #050c17;
+  --bg-deep: #0a192c;
+  --bg-glacier: #122d47;
+  --frost-bright: #d9f8ff;
+  --frost-cyan: #72e4ff;
+  --frost-blue: #38a5d8;
+  --brass-gold: #e8b86d;
+  --brass-glow: rgba(232, 184, 109, 0.35);
+  --glass-bg: rgba(9, 23, 40, 0.62);
+  --glass-border: rgba(130, 224, 255, 0.28);
+  --glass-highlight: rgba(217, 248, 255, 0.14);
+  --text-primary: #eefaff;
+  --text-muted: rgba(200, 232, 245, 0.72);
+  --font-display: "Segoe UI", "Trebuchet MS", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", "SFMono-Regular", Menlo, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-abyss);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.game-container {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #112a46 0%, var(--bg-abyss) 78%);
+}
+
+.game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Utility */
+.hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* --------------------------------------------------------------------------
+   Overlays (Title & Pause)
+   -------------------------------------------------------------------------- */
+.overlay-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 10, 19, 0.28);
+  transition: opacity 280ms ease, visibility 280ms ease;
+  z-index: 20;
+}
+
+.glass-panel {
+  width: min(440px, 100%);
+  padding: 40px 36px 32px;
+  text-align: center;
+  background: linear-gradient(160deg, rgba(16, 39, 64, 0.72), var(--glass-bg));
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-panel-compact {
+  width: min(360px, 100%);
+  padding: 32px 28px;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  color: var(--brass-gold);
+  margin-bottom: 14px;
+}
+
+.game-title {
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: 0.14em;
+  color: var(--frost-bright);
+  text-shadow:
+    0 0 28px rgba(114, 228, 255, 0.45),
+    0 4px 18px rgba(0, 0, 0, 0.65);
+  margin-bottom: 16px;
+}
+
+.panel-title {
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--frost-bright);
+  margin-bottom: 24px;
+}
+
+.game-subtitle {
+  font-size: 0.98rem;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 30px;
+}
+
+.panel-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.btn {
+  min-width: 196px;
+  padding: 13px 28px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible {
+  outline: 2px solid var(--frost-cyan);
+  outline-offset: 3px;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.btn-primary {
+  color: #04111d;
+  background: linear-gradient(135deg, #aef1ff 0%, var(--frost-cyan) 55%, #4bc0ea 100%);
+  box-shadow:
+    0 6px 24px rgba(114, 228, 255, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 30px rgba(114, 228, 255, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.btn-secondary {
+  color: var(--frost-bright);
+  background: rgba(114, 228, 255, 0.12);
+  border-color: var(--glass-border);
+}
+
+.btn-secondary:hover {
+  transform: translateY(-1px);
+  background: rgba(114, 228, 255, 0.2);
+  border-color: var(--frost-cyan);
+}
+
+.btn-ghost {
+  color: var(--text-muted);
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.btn-ghost:hover {
+  color: var(--frost-bright);
+  border-color: var(--glass-border);
+}
+
+.panel-footnote {
+  margin-top: 22px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--frost-bright);
+  background: rgba(114, 228, 255, 0.12);
+  border: 1px solid rgba(114, 228, 255, 0.28);
+}
+
+/* --------------------------------------------------------------------------
+   HUD & Hints
+   -------------------------------------------------------------------------- */
+.hud-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  pointer-events: none;
+  transition: opacity 220ms ease, visibility 220ms ease;
+  z-index: 10;
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.hud-badge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(7, 19, 34, 0.58);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.hud-label {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  color: var(--text-muted);
+}
+
+.hud-value {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--frost-bright);
+}
+
+.icon-btn {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--frost-bright);
+  background: rgba(7, 19, 34, 0.6);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.icon-btn:hover {
+  background: rgba(114, 228, 255, 0.18);
+  border-color: var(--frost-cyan);
+}
+
+.icon-btn:active {
+  transform: scale(0.96);
+}
+
+.controls-hint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  background: rgba(6, 16, 29, 0.56);
+  border: 1px solid rgba(130, 224, 255, 0.2);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+  transition: opacity 220ms ease, visibility 220ms ease;
+  z-index: 10;
+}
+
+.hint-sep {
+  opacity: 0.45;
+}
+
+/* --------------------------------------------------------------------------
+   Debug Telemetry Panel
+   -------------------------------------------------------------------------- */
+.debug-overlay {
+  position: absolute;
+  top: 72px;
+  left: 20px;
+  display: grid;
+  gap: 3px;
+  min-width: 158px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  color: var(--frost-cyan);
+  background: rgba(4, 12, 22, 0.76);
+  border: 1px solid rgba(114, 228, 255, 0.3);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.debug-overlay span {
+  color: var(--brass-gold);
+}
+
+@media (max-width: 640px) {
+  .glass-panel {
+    padding: 30px 22px 24px;
+  }
+
+  .hud-overlay {
+    padding: 12px;
+  }
+
+  .controls-hint {
+    bottom: 10px;
+    width: calc(100% - 24px);
+    font-size: 0.68rem;
+  }
+}

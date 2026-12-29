@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Glacier Alembic — A glacial alchemy game built with HTML5 Canvas.">
+  <meta name="theme-color" content="#07111f">
+  <title>Glacier Alembic</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="game-container" class="game-container" aria-label="Glacier Alembic Game">
+    <canvas id="game-canvas" class="game-canvas" width="1280" height="720" tabindex="0">
+      Your browser does not support the HTML5 Canvas element.
+    </canvas>
+
+    <!-- In-game HUD (shown during active play) -->
+    <header id="hud-overlay" class="hud-overlay hidden" aria-live="polite">
+      <div class="hud-group hud-left">
+        <div class="hud-badge">
+          <span class="hud-label">STATUS</span>
+          <span id="hud-state" class="hud-value">ACTIVE</span>
+        </div>
+        <div class="hud-badge">
+          <span class="hud-label">TIME</span>
+          <span id="hud-time" class="hud-value">00:00</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle Sound (M)">
+          <span id="mute-label">SFX ON</span>
+        </button>
+        <button id="btn-debug" class="icon-btn" type="button" aria-label="Toggle debug overlay" title="Toggle Debug (F3)">
+          <span>FPS</span>
+        </button>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (P / Esc)">
+          <span>PAUSE</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Subtle bottom control hint during active play -->
+    <div id="controls-hint" class="controls-hint hidden" aria-hidden="true">
+      <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move Essence</span>
+      <span class="hint-sep">&middot;</span>
+      <span><kbd>Mouse</kbd> Guide</span>
+      <span class="hint-sep">&middot;</span>
+      <span><kbd>P</kbd> Pause</span>
+      <span class="hint-sep">&middot;</span>
+      <span><kbd>F3</kbd> Debug</span>
+    </div>
+
+    <!-- Debug Telemetry Overlay -->
+    <aside id="debug-overlay" class="debug-overlay hidden" aria-label="Debug metrics">
+      <div>FPS: <span id="dbg-fps">0</span></div>
+      <div>DT: <span id="dbg-dt">0.0</span> ms</div>
+      <div>TICKS: <span id="dbg-ticks">0</span></div>
+      <div>CANVAS: <span id="dbg-size">0x0</span></div>
+      <div>DPR: <span id="dbg-dpr">1</span></div>
+      <div>STATE: <span id="dbg-state">TITLE</span></div>
+      <div>POS: <span id="dbg-pos">0, 0</span></div>
+    </aside>
+
+    <!-- Title / Start Screen Overlay -->
+    <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
+      <div class="glass-panel">
+        <p class="eyebrow">PHASE 01 &middot; ENGINE ONLINE</p>
+        <h1 id="game-title" class="game-title">GLACIER<br>ALEMBIC</h1>
+        <p class="game-subtitle">Distill light from ancient frost.</p>
+        <div class="panel-actions">
+          <button id="btn-start" class="btn btn-primary" type="button">PLAY</button>
+        </div>
+        <p class="panel-footnote">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to begin</p>
+      </div>
+    </section>
+
+    <!-- Pause Screen Overlay -->
+    <section id="pause-screen" class="overlay-screen hidden" aria-labelledby="pause-title">
+      <div class="glass-panel glass-panel-compact">
+        <p class="eyebrow">SIMULATION HALTED</p>
+        <h2 id="pause-title" class="panel-title">PAUSED</h2>
+        <div class="panel-actions">
+          <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
+          <button id="btn-reset" class="btn btn-secondary" type="button">RESET</button>
+          <button id="btn-menu" class="btn btn-ghost" type="button">TITLE</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js" defer></script>
+</body>
+</html>
