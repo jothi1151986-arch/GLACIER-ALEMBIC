@@ -2834,6 +2834,7 @@
         hudAssemblies: document.getElementById('hud-assemblies'),
         hudPurity: document.getElementById('hud-purity'),
         hudTemp: document.getElementById('hud-temp'),
+        hudDetect: document.getElementById('hud-detect'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -2994,6 +2995,8 @@
         elixirsPurified: 0,
         flaskTemp: 28,
         tempWarned: false,
+        detectionMeter: 0,
+        detectWarned: false,
         levelAssemblies: [],
         levelShards: [],
         levelPillars: [],
@@ -3169,6 +3172,8 @@
       this.world.elixirsPurified = 0;
       this.world.flaskTemp = 28;
       this.world.tempWarned = false;
+      this.world.detectionMeter = 0;
+      this.world.detectWarned = false;
       this.world.vaporBursts = [];
       this.world.levelAssemblies = (def.assemblies || []).map((a) => ({
         nx: a.nx,
@@ -3915,14 +3920,17 @@
           }
         }
 
-        // Short detection range (reduced in stealth / hidden in vapour)
+      // Short detection range (reduced in stealth / hidden in vapour)
         const effRange = inVapour ? gw.detectRange * 0.35 : isStealth ? gw.detectRange * 0.62 : gw.detectRange;
         if (CollisionSystem.distance(p.x, p.y, gw.x, gw.y) <= effRange) {
           gw.alert = true;
-          this.audio.playChime(196, 0.35, 0.07);
-          this.showToast('DETECTED BY WATCHER', 1.5);
-          this.setState(GameState.GAME_OVER);
-          return;
+          this.world.detectionMeter = Math.min(100, this.world.detectionMeter + dt * (isStealth ? 42 : 78));
+          if (this.world.detectionMeter >= 100) {
+            this.audio.playChime(196, 0.35, 0.07);
+            this.showToast('DETECTED BY WATCHER', 1.5);
+            this.setState(GameState.GAME_OVER);
+            return;
+          }
         }
       }
 
@@ -3960,13 +3968,29 @@
             const diff = Math.abs(Math.atan2(Math.sin(pa - sp.angle), Math.cos(pa - sp.angle)));
             if (diff <= sp.halfAngle) {
               sp.alert = true;
-              this.audio.playChime(220, 0.35, 0.07);
-              this.showToast('CAUGHT IN SPOTLIGHT', 1.5);
-              this.setState(GameState.GAME_OVER);
-              return;
+              this.world.detectionMeter = Math.min(100, this.world.detectionMeter + dt * 68);
+              if (this.world.detectionMeter >= 100) {
+                this.audio.playChime(220, 0.35, 0.07);
+                this.showToast('CAUGHT IN SPOTLIGHT', 1.5);
+                this.setState(GameState.GAME_OVER);
+                return;
+              }
             }
           }
         }
+      }
+
+      // Decay detection meter when concealed or clear of cones (escape window)
+      const anyAlert = watchers.some((w) => w.alert) || allSpotlights.some((s) => s.alert);
+      if (!anyAlert) {
+        this.world.detectionMeter = Math.max(0, this.world.detectionMeter - dt * (inVapour ? 52 : 35));
+      }
+      if (this.world.detectionMeter >= 40 && !this.world.detectWarned) {
+        this.world.detectWarned = true;
+        this.audio.playChime(329.63, 0.22, 0.055);
+        this.showToast('DETECTION WARNING · HIDE!', 1.3);
+      } else if (this.world.detectionMeter < 25) {
+        this.world.detectWarned = false;
       }
     }
 
@@ -4041,6 +4065,13 @@
         this.ui.hudTemp.textContent = `${temp}°C`;
         if (this.ui.hudTemp.style) {
           this.ui.hudTemp.style.color = temp >= 85 ? '#ff6b6b' : temp >= 70 ? '#ffd68c' : '#dff9ff';
+        }
+      }
+      if (this.ui.hudDetect && this.state !== GameState.TITLE) {
+        const det = Math.round(this.world.detectionMeter);
+        this.ui.hudDetect.textContent = `${det}%`;
+        if (this.ui.hudDetect.style) {
+          this.ui.hudDetect.style.color = det >= 70 ? '#ff6b6b' : det >= 40 ? '#ffd68c' : '#72e4ff';
         }
       }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
