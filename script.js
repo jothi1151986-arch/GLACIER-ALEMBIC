@@ -292,10 +292,12 @@
     }),
     Object.freeze({
       id: 5,
-      name: 'Glacier Alembic Sanctum',
-      subtitle: 'Collect all 6 sanctum shards and complete the distillation.',
+      name: 'Aurora Outpost',
+      subtitle: 'Survive the aurora storm, Ancient Frost Guardian, and fast spotlights.',
       spawn: { nx: 0.14, ny: 0.88 },
       lightningDelay: 3.2,
+      slipperyIce: true,
+      snowstorm: true,
       shards: [
         { nx: 0.18, ny: 0.75 },
         { nx: 0.32, ny: 0.91 },
@@ -309,6 +311,37 @@
         { nx: 0.40, ny: 0.86, r: 19 },
         { nx: 0.62, ny: 0.86, r: 19 },
         { nx: 0.76, ny: 0.82, r: 23 },
+      ],
+      rocks: [
+        { nx: 0.22, ny: 0.90, r: 16 },
+        { nx: 0.78, ny: 0.90, r: 16 },
+      ],
+      vapourVents: [
+        { nx: 0.34, ny: 0.78, r: 44, machine: true },
+        { nx: 0.66, ny: 0.78, r: 44, machine: true },
+      ],
+      movingBlocks: [
+        { nx: 0.50, ny: 0.82, minNy: 0.76, maxNy: 0.92, r: 18, speed: 82, dir: 1 },
+      ],
+      watchers: [
+        {
+          kind: 'ancient',
+          waypoints: [
+            { nx: 0.28, ny: 0.75 },
+            { nx: 0.72, ny: 0.75 },
+            { nx: 0.68, ny: 0.84 },
+            { nx: 0.32, ny: 0.84 },
+          ],
+          speed: 74,
+          pursuitSpeed: 120,
+          detectRange: 70,
+          alertRange: 160,
+        },
+      ],
+      spotlights: [
+        { originNx: 0.22, originNy: 0.67, lengthRatio: 0.36, halfAngle: 0.14, minAngle: Math.PI * 0.20, maxAngle: Math.PI * 0.68, speed: 0.78, reverseFreq: 0.38, pulseAngle: 0.04, pulseLength: 0.06 },
+        { originNx: 0.50, originNy: 0.66, lengthRatio: 0.38, halfAngle: 0.13, minAngle: Math.PI * 0.24, maxAngle: Math.PI * 0.76, speed: 0.92, reverseFreq: 0.44, pulseAngle: 0.05, pulseLength: 0.07 },
+        { originNx: 0.78, originNy: 0.67, lengthRatio: 0.36, halfAngle: 0.14, minAngle: Math.PI * 0.32, maxAngle: Math.PI * 0.80, speed: 0.82, reverseFreq: 0.35, pulseAngle: 0.04, pulseLength: 0.06 },
       ],
     }),
   ]);
@@ -3628,7 +3661,7 @@
         // Slow patrol movement (or faster pursuit for Glacier Golem in alert range)
         const distToPlayer = CollisionSystem.distance(p.x, p.y, gw.x, gw.y);
         const effAlertRange = inVapour ? gw.alertRange * 0.35 : isStealth ? gw.alertRange * 0.55 : gw.alertRange;
-        if (gw.kind === 'golem' && distToPlayer <= effAlertRange) {
+        if ((gw.kind === 'golem' || gw.kind === 'ancient') && distToPlayer <= effAlertRange) {
           gw.alert = true;
           const pdx = p.x - gw.x;
           const pdy = p.y - gw.y;
@@ -3674,6 +3707,14 @@
           ? this.world.elapsed * sp.speed + Math.sin(this.world.elapsed * sp.reverseFreq) * 2.2
           : this.world.elapsed * sp.speed + s * 1.4;
         sp.angle = mid + Math.sin(phase) * amp;
+        const baseHalf = sp.baseHalfAngle !== undefined ? sp.baseHalfAngle : (sp.baseHalfAngle = sp.halfAngle);
+        const baseLen = sp.baseLengthRatio !== undefined ? sp.baseLengthRatio : (sp.baseLengthRatio = sp.lengthRatio);
+        if (sp.pulseAngle) {
+          sp.halfAngle = baseHalf + Math.sin(this.world.elapsed * 1.3 + s) * sp.pulseAngle;
+        }
+        if (sp.pulseLength) {
+          sp.lengthRatio = baseLen + Math.cos(this.world.elapsed * 1.1 + s) * sp.pulseLength;
+        }
         sp.alert = false;
 
         if (!inVapour && !isStealth) {
