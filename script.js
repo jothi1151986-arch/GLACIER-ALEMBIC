@@ -169,6 +169,10 @@
         { nx: 0.20, ny: 0.82, minNy: 0.73, maxNy: 0.91, r: 18, speed: 58, dir: 1 },
         { nx: 0.78, ny: 0.82, minNy: 0.73, maxNy: 0.91, r: 18, speed: 74, dir: -1 },
       ],
+      vapourVents: [
+        { nx: 0.22, ny: 0.86, r: 36, kind: 'frost' },
+        { nx: 0.50, ny: 0.88, r: 38, kind: 'steam' },
+      ],
       watchers: [
         {
           kind: 'sentinel',
@@ -217,6 +221,11 @@
       hiddenPaths: [
         { x1: 0.14, y1: 0.88, x2: 0.36, y2: 0.80 },
         { x1: 0.62, y1: 0.89, x2: 0.82, y2: 0.77 },
+      ],
+      vapourVents: [
+        { nx: 0.20, ny: 0.85, r: 36, kind: 'frost' },
+        { nx: 0.50, ny: 0.80, r: 40, kind: 'aurora' },
+        { nx: 0.80, ny: 0.86, r: 36, kind: 'steam' },
       ],
       watchers: [
         {
@@ -1015,6 +1024,9 @@
       }
       if (world.levelVents && world.levelVents.length > 0) {
         this._drawVapourVents(ctx, w, h, world.levelVents, t);
+      }
+      if (world.vaporBursts && world.vaporBursts.length > 0) {
+        this._drawVaporBursts(ctx, world.vaporBursts);
       }
       if (world.levelPillars && world.levelPillars.length > 0) {
         this._drawLevelPillars(ctx, w, h, world.levelPillars, flash);
@@ -2262,6 +2274,25 @@
       ctx.restore();
     }
 
+    _drawVaporBursts(ctx, bursts) {
+      ctx.save();
+      for (let i = 0; i < bursts.length; i++) {
+        const b = bursts[i];
+        const a = clamp(b.life, 0, 1);
+        ctx.strokeStyle = `rgba(${b.rgb}, ${(a * 0.85).toFixed(3)})`;
+        ctx.lineWidth = 2.6 * a;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${b.rgb}, ${(a * 0.32).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y - (1 - a) * 28, 6 * a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     _drawVapourVents(ctx, w, h, vents, t) {
       ctx.save();
       for (let i = 0; i < vents.length; i++) {
@@ -2727,6 +2758,7 @@
         debugOverlay: document.getElementById('debug-overlay'),
         hudLevel: document.getElementById('hud-level'),
         hudObjective: document.getElementById('hud-objective'),
+        hudVapor: document.getElementById('hud-vapor'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -2751,6 +2783,7 @@
         dbgState: document.getElementById('dbg-state'),
         dbgLevel: document.getElementById('dbg-level'),
         dbgObj: document.getElementById('dbg-obj'),
+        dbgVapor: document.getElementById('dbg-vapor'),
         dbgPos: document.getElementById('dbg-pos'),
         dbgStance: document.getElementById('dbg-stance'),
         dbgVel: document.getElementById('dbg-vel'),
@@ -2879,6 +2912,9 @@
         dropProgress: 0,
         ripples: [],
         icePulses: [],
+        vaporBursts: [],
+        vaporCollected: 0,
+        vaporRequired: 0,
         levelShards: [],
         levelPillars: [],
         levelRocks: [],
@@ -3046,7 +3082,10 @@
       this.world.levelShards = def.shards.map((s) => ({ nx: s.nx, ny: s.ny, collected: false }));
       this.world.levelPillars = def.pillars.map((p) => ({ nx: p.nx, ny: p.ny, r: p.r }));
       this.world.levelRocks = (def.rocks || []).map((r) => ({ nx: r.nx, ny: r.ny, r: r.r }));
-      this.world.levelVents = (def.vapourVents || []).map((v) => ({ nx: v.nx, ny: v.ny, r: v.r }));
+      this.world.levelVents = (def.vapourVents || []).map((v) => ({ nx: v.nx, ny: v.ny, r: v.r, kind: v.kind || (v.machine ? 'steam' : 'frost'), collected: false }));
+      this.world.vaporCollected = 0;
+      this.world.vaporRequired = this.world.levelVents.length;
+      this.world.vaporBursts = [];
       this.world.levelCrevasses = (def.crevasses || []).map((c) => ({ ...c }));
       this.world.levelBridges = (def.bridges || []).map((b) => ({ ...b }));
       this.world.levelMovingBlocks = (def.movingBlocks || []).map((mb) => ({
@@ -3162,6 +3201,28 @@
       const daisX = w * 0.5 + this.world.camera.x * 0.72;
       const daisY = h * CONFIG.HORIZON_RATIO + (h - h * CONFIG.HORIZON_RATIO) * 0.31;
       const dist = CollisionSystem.distance(p.x, p.y, daisX, daisY);
+
+      // 1. Prioritize nearby uncollected vapor sources unless ready to distill at altar
+      const readyToDistill = this.objectives.allShardsCollected() && dist <= CONFIG.INTERACT_RADIUS;
+      if (!readyToDistill) {
+        const vents = this.world.levelVents || [];
+        for (let i = 0; i < vents.length; i++) {
+          const v = vents[i];
+          if (v.collected) continue;
+          const vx = v.nx * w;
+          const vy = v.ny * h;
+          if (CollisionSystem.distance(p.x, p.y, vx, vy) <= v.r + 36) {
+            v.collected = true;
+            this.world.vaporCollected += 1;
+            const rgb = v.kind === 'aurora' ? '120, 255, 214' : v.kind === 'steam' ? '255, 224, 148' : '130, 232, 255';
+            this.world.vaporBursts.push({ x: vx, y: vy, radius: 10, rgb, life: 1 });
+            this.world.interactCount += 1;
+            this.audio.playChime(698.46, 0.28, 0.06);
+            this.showToast(`VAPOR ${this.world.vaporCollected}/${this.world.vaporRequired} (${v.kind.toUpperCase()})`, 1.4);
+            return;
+          }
+        }
+      }
 
       this.world.interactCount += 1;
       if (dist <= CONFIG.INTERACT_RADIUS) {
@@ -3363,6 +3424,14 @@
         ip.radius += CONFIG.ICE_PULSE_SPEED * dt;
         if (ip.radius >= ip.maxRadius) {
           this.world.icePulses.splice(i, 1);
+        }
+      }
+      if (this.world.vaporBursts) {
+        for (let i = this.world.vaporBursts.length - 1; i >= 0; i--) {
+          const vb = this.world.vaporBursts[i];
+          vb.radius += 110 * dt;
+          vb.life -= dt * 1.4;
+          if (vb.life <= 0) this.world.vaporBursts.splice(i, 1);
         }
       }
       if (this.world.interactBurst > 0) {
@@ -3790,6 +3859,9 @@
       if (this.ui.hudObjective && this.state !== GameState.TITLE) {
         this.ui.hudObjective.textContent = this.objectives.getLabel();
       }
+      if (this.ui.hudVapor && this.state !== GameState.TITLE) {
+        this.ui.hudVapor.textContent = `${this.world.vaporCollected}/${this.world.vaporRequired}`;
+      }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
       }
@@ -3811,6 +3883,7 @@
         if (this.ui.dbgState) this.ui.dbgState.textContent = this.state;
         if (this.ui.dbgLevel) this.ui.dbgLevel.textContent = String(this.levelIndex + 1);
         if (this.ui.dbgObj) this.ui.dbgObj.textContent = `${this.objectives.shardsCollected}/${this.objectives.shardsRequired}`;
+        if (this.ui.dbgVapor) this.ui.dbgVapor.textContent = `${this.world.vaporCollected}/${this.world.vaporRequired}`;
         if (this.ui.dbgPos && this.world.player) {
           this.ui.dbgPos.textContent = `${Math.round(this.world.player.x)}, ${Math.round(this.world.player.y)}`;
         }
