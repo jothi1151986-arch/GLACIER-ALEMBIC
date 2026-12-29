@@ -192,20 +192,47 @@
     }),
     Object.freeze({
       id: 3,
-      name: 'Cavern of Echoes',
-      subtitle: 'Gather 4 echoing shards across the glacial floor.',
-      spawn: { nx: 0.15, ny: 0.88 },
+      name: 'The Silent Shelf',
+      subtitle: 'Glide across slippery ice, evade the Frost Stalker & 3 crossing spotlights.',
+      spawn: { nx: 0.14, ny: 0.88 },
       lightningDelay: 5.5,
+      slipperyIce: true,
+      snowstorm: true,
       shards: [
-        { nx: 0.22, ny: 0.75 },
+        { nx: 0.22, ny: 0.76 },
         { nx: 0.42, ny: 0.91 },
         { nx: 0.64, ny: 0.90 },
-        { nx: 0.82, ny: 0.76 },
+        { nx: 0.82, ny: 0.77 },
       ],
       pillars: [
-        { nx: 0.28, ny: 0.83, r: 24 },
-        { nx: 0.50, ny: 0.88, r: 20 },
-        { nx: 0.72, ny: 0.82, r: 24 },
+        { nx: 0.28, ny: 0.84, r: 21 },
+        { nx: 0.50, ny: 0.88, r: 19 },
+        { nx: 0.72, ny: 0.83, r: 21 },
+      ],
+      cornices: [
+        { nx: 0.18, w: 0.14 },
+        { nx: 0.50, w: 0.18 },
+        { nx: 0.82, w: 0.14 },
+      ],
+      hiddenPaths: [
+        { x1: 0.14, y1: 0.88, x2: 0.36, y2: 0.80 },
+        { x1: 0.62, y1: 0.89, x2: 0.82, y2: 0.77 },
+      ],
+      watchers: [
+        {
+          kind: 'stalker',
+          waypoints: [
+            { nx: 0.35, ny: 0.76 },
+            { nx: 0.62, ny: 0.76 },
+          ],
+          speed: 58,
+          detectRange: 66,
+        },
+      ],
+      spotlights: [
+        { originNx: 0.26, originNy: 0.68, lengthRatio: 0.32, halfAngle: 0.13, minAngle: Math.PI * 0.22, maxAngle: Math.PI * 0.66, speed: 0.48 },
+        { originNx: 0.50, originNy: 0.67, lengthRatio: 0.34, halfAngle: 0.13, minAngle: Math.PI * 0.28, maxAngle: Math.PI * 0.72, speed: 0.36 },
+        { originNx: 0.74, originNy: 0.68, lengthRatio: 0.32, halfAngle: 0.13, minAngle: Math.PI * 0.34, maxAngle: Math.PI * 0.78, speed: 0.52 },
       ],
     }),
     Object.freeze({
@@ -894,9 +921,21 @@
         this._drawSnowPaths(ctx, w, h, horizonY);
       }
 
-      // 7c. Slow Rotating Spotlight Detection Cone
+      // 7c. Slow Rotating Spotlight Detection Cones
       if (world.spotlight && state !== GameState.TITLE) {
         this._drawSpotlight(ctx, w, h, world.spotlight);
+      }
+      if (world.levelSpotlights && world.levelSpotlights.length > 0 && state !== GameState.TITLE) {
+        for (let i = 0; i < world.levelSpotlights.length; i++) {
+          this._drawSpotlight(ctx, w, h, world.levelSpotlights[i]);
+        }
+      }
+      // Snow cornices & hidden glowing trails
+      if (world.levelCornices && world.levelCornices.length > 0) {
+        this._drawCornices(ctx, w, horizonY, world.levelCornices, flash);
+      }
+      if (world.levelHiddenPaths && world.levelHiddenPaths.length > 0) {
+        this._drawHiddenPaths(ctx, w, h, world.levelHiddenPaths, world.player, world.icePulses);
       }
 
       // 8. Drifting Frost Mist Banks
@@ -964,7 +1003,11 @@
       // 13. Near Bokeh Snowfall Layer
       this._drawSnowLayer(ctx, w, h, world.snowNear, camX * 1.35, t, true);
 
-      // 14. Post Atmosphere (Lightning Flash Sheen & Vignette)
+      // 14. Post Atmosphere (Snowstorm Visibility Veil, Lightning Flash & Vignette)
+      if (world.stormIntensity > 0.02) {
+        ctx.fillStyle = `rgba(182, 224, 245, ${(world.stormIntensity * 0.34).toFixed(3)})`;
+        ctx.fillRect(0, 0, w, h);
+      }
       this._drawAtmospherePost(ctx, w, h, flash);
     }
 
@@ -1961,6 +2004,46 @@
       ctx.restore();
     }
 
+    _drawCornices(ctx, w, horizonY, cornices, flash) {
+      ctx.save();
+      for (let i = 0; i < cornices.length; i++) {
+        const c = cornices[i];
+        const cx = c.nx * w;
+        const cw = c.w * w;
+        ctx.fillStyle = flash > 0.1 ? '#eefaff' : '#cfeef9';
+        ctx.beginPath();
+        ctx.ellipse(cx, horizonY + 2, cw * 0.5, 11, 0, 0, Math.PI);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawHiddenPaths(ctx, w, h, paths, player, pulses) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < paths.length; i++) {
+        const hp = paths[i];
+        const x1 = hp.x1 * w;
+        const y1 = hp.y1 * h;
+        const x2 = hp.x2 * w;
+        const y2 = hp.y2 * h;
+        const mx = (x1 + x2) * 0.5;
+        const my = (y1 + y2) * 0.5;
+        const nearPlayer = player && Math.hypot(player.x - mx, player.y - my) < 140;
+        const revealed = nearPlayer || (pulses && pulses.length > 0);
+        ctx.strokeStyle = revealed ? 'rgba(130, 246, 255, 0.42)' : 'rgba(130, 224, 255, 0.08)';
+        ctx.lineWidth = revealed ? 12 : 6;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     _drawCrevassesAndBridges(ctx, w, h, crevasses, bridges, flash) {
       ctx.save();
       for (let i = 0; i < crevasses.length; i++) {
@@ -2735,8 +2818,14 @@
         levelCrevasses: [],
         levelBridges: [],
         levelMovingBlocks: [],
+        levelCornices: [],
+        levelHiddenPaths: [],
+        levelSpotlights: [],
         levelWatchers: [],
         spotlight: null,
+        slipperyIce: false,
+        snowstorm: false,
+        stormIntensity: 0,
         interactBurst: 0,
         interactCount: 0,
         pulseCount: 0,
@@ -2897,6 +2986,16 @@
         x: this.renderer.width * mb.nx,
         y: this.renderer.height * mb.ny,
       }));
+      this.world.levelCornices = (def.cornices || []).map((c) => ({ ...c }));
+      this.world.levelHiddenPaths = (def.hiddenPaths || []).map((hp) => ({ ...hp }));
+      this.world.levelSpotlights = (def.spotlights || []).map((sp) => ({
+        ...sp,
+        angle: (sp.minAngle + sp.maxAngle) * 0.5,
+        alert: false,
+      }));
+      this.world.slipperyIce = Boolean(def.slipperyIce);
+      this.world.snowstorm = Boolean(def.snowstorm);
+      this.world.stormIntensity = 0;
       this.world.levelWatchers = (def.watchers || []).map((wt) => {
         const start = wt.waypoints[0];
         return {
@@ -3148,8 +3247,12 @@
       this.world.elapsed += dt;
       const t = this.world.elapsed;
 
-      // Subtle rolling arctic wind gusts
-      const wind = Math.sin(t * 0.28) * 0.016 + Math.sin(t * 0.72) * 0.008;
+      // Subtle rolling arctic wind gusts (intensified during snowstorms)
+      this.world.stormIntensity = this.world.snowstorm
+        ? Math.max(0, Math.sin(t * 0.35) * 0.85 + 0.15)
+        : 0;
+      const windBoost = 1 + this.world.stormIntensity * 2.4;
+      const wind = (Math.sin(t * 0.28) * 0.016 + Math.sin(t * 0.72) * 0.008) * windBoost;
       this._updateSnowLayer(this.world.snowFar, dt, wind * 0.4);
       this._updateSnowLayer(this.world.snowMid, dt, wind);
       this._updateSnowLayer(this.world.snowNear, dt, wind * 1.6);
@@ -3318,7 +3421,8 @@
           p.facing = axis.x > 0 ? 1 : -1;
         }
       } else {
-        const damp = Math.exp(-CONFIG.PLAYER_FRICTION * dt);
+        const friction = this.world.slipperyIce ? 2.6 : CONFIG.PLAYER_FRICTION;
+        const damp = Math.exp(-friction * dt);
         p.vx *= damp;
         p.vy *= damp;
         if (Math.hypot(p.vx, p.vy) < 4) {
@@ -3508,12 +3612,15 @@
         }
       }
 
-      // Update slow rotating spotlight cone
-      const sp = this.world.spotlight;
-      if (sp) {
+      // Update slow rotating spotlights (single or multiple crossing)
+      const allSpotlights = this.world.spotlight
+        ? [this.world.spotlight, ...(this.world.levelSpotlights || [])]
+        : (this.world.levelSpotlights || []);
+      for (let s = 0; s < allSpotlights.length; s++) {
+        const sp = allSpotlights[s];
         const mid = (sp.minAngle + sp.maxAngle) * 0.5;
         const amp = (sp.maxAngle - sp.minAngle) * 0.5;
-        sp.angle = mid + Math.sin(this.world.elapsed * sp.speed) * amp;
+        sp.angle = mid + Math.sin(this.world.elapsed * sp.speed + s * 1.4) * amp;
         sp.alert = false;
 
         if (!inVapour && !isStealth) {
@@ -3531,6 +3638,7 @@
               this.audio.playChime(220, 0.35, 0.07);
               this.showToast('CAUGHT IN SPOTLIGHT', 1.5);
               this.setState(GameState.GAME_OVER);
+              return;
             }
           }
         }
