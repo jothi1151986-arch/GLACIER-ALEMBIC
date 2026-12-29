@@ -42,6 +42,10 @@
     PLAYER_WALK_ANIM_SPEED: 8.5,
     PLAYER_RUN_ANIM_SPEED: 14.5,
     PLAYER_STEALTH_ANIM_SPEED: 5.0,
+    ICE_PULSE_COOLDOWN: 1.6,
+    ICE_PULSE_MAX_RADIUS: 220,
+    ICE_PULSE_SPEED: 380,
+    INTERACT_RADIUS: 210,
     LIGHTNING_MIN_DELAY: 5.5,
     LIGHTNING_MAX_DELAY: 11.5,
     COLORS: Object.freeze({
@@ -450,11 +454,16 @@
     }
 
     isRunning() {
-      return this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+      return false;
     }
 
     isStealthHeld() {
-      return this.isDown('ControlLeft') || this.isDown('ControlRight');
+      return (
+        this.isDown('ShiftLeft') ||
+        this.isDown('ShiftRight') ||
+        this.isDown('ControlLeft') ||
+        this.isDown('ControlRight')
+      );
     }
 
     consumeFrame() {
@@ -655,6 +664,25 @@
         if (showPlayer && world.player) {
           this._drawPlayer(ctx, world.player, horizonY, t, flash);
         }
+      }
+
+      // 10b. Active Ice Pulse shockwave rings
+      if (world.icePulses && world.icePulses.length > 0) {
+        this._drawIcePulses(ctx, world.icePulses);
+      }
+
+      // 10c. Alembic Interaction surge burst ring
+      if (world.interactBurst > 0.01) {
+        const bx = w * 0.5 + camX * 0.72;
+        const by = horizonY + (h - horizonY) * 0.31 - 56;
+        const br = 68 + (1 - world.interactBurst) * 140;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 222, 146, ${(world.interactBurst * 0.85).toFixed(3)})`;
+        ctx.lineWidth = 4 * world.interactBurst;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
 
       // 11. Midground Snow & Luminous Aurora Motes
@@ -1664,6 +1692,33 @@
       ctx.restore();
     }
 
+    _drawIcePulses(ctx, pulses) {
+      ctx.save();
+      for (let i = 0; i < pulses.length; i++) {
+        const p = pulses[i];
+        const ratio = clamp(p.radius / p.maxRadius, 0, 1);
+        const alpha = (1 - ratio) * 0.9;
+
+        // Soft frost shockwave glow
+        const grad = ctx.createRadialGradient(p.x, p.y, Math.max(1, p.radius - 26), p.x, p.y, p.radius + 8);
+        grad.addColorStop(0, 'rgba(114, 228, 255, 0)');
+        grad.addColorStop(0.65, `rgba(114, 228, 255, ${(alpha * 0.35).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(217, 248, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius + 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp crystalline elliptical ice ring
+        ctx.strokeStyle = `rgba(218, 250, 255, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 2.6 * (1 - ratio * 0.55);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.radius, p.radius * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     _drawEssence(ctx, essence, horizonY, t) {
       ctx.save();
 
@@ -1938,6 +1993,8 @@
         hudState: document.getElementById('hud-state'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
+        hudPulse: document.getElementById('hud-pulse'),
+        hudToast: document.getElementById('hud-toast'),
         muteLabel: document.getElementById('mute-label'),
         btnStart: document.getElementById('btn-start'),
         btnResume: document.getElementById('btn-resume'),
@@ -1955,6 +2012,8 @@
         dbgPos: document.getElementById('dbg-pos'),
         dbgStance: document.getElementById('dbg-stance'),
         dbgVel: document.getElementById('dbg-vel'),
+        dbgInteract: document.getElementById('dbg-interact'),
+        dbgPulse: document.getElementById('dbg-pulse'),
         dbgCam: document.getElementById('dbg-cam'),
         dbgSnow: document.getElementById('dbg-snow'),
         dbgBolt: document.getElementById('dbg-bolt'),
@@ -2077,6 +2136,13 @@
         snowNear,
         dropProgress: 0,
         ripples: [],
+        icePulses: [],
+        interactBurst: 0,
+        interactCount: 0,
+        pulseCount: 0,
+        pulseCooldown: 0,
+        toastText: '',
+        toastTimer: 0,
         lightning: {
           nextTimer: 3.5,
           flash: 0,
@@ -2242,6 +2308,49 @@
       }
     }
 
+    showToast(text, duration) {
+      this.world.toastText = text;
+      this.world.toastTimer = duration || 1.35;
+      if (this.ui.hudToast) {
+        this.ui.hudToast.textContent = text;
+        this.ui.hudToast.classList.remove('hidden');
+      }
+    }
+
+    triggerInteract() {
+      const p = this.world.player;
+      const w = this.renderer.width;
+      const h = this.renderer.height;
+      const daisX = w * 0.5 + this.world.camera.x * 0.72;
+      const daisY = h * CONFIG.HORIZON_RATIO + (h - h * CONFIG.HORIZON_RATIO) * 0.31;
+      const dist = Math.hypot(p.x - daisX, p.y - daisY);
+
+      this.world.interactCount += 1;
+      if (dist <= CONFIG.INTERACT_RADIUS) {
+        this.world.interactBurst = 1.0;
+        this.audio.playChime(659.25, 0.34, 0.065);
+        this.showToast('ALEMBIC DISTILLED', 1.4);
+      } else {
+        this.audio.playChime(246.94, 0.14, 0.035);
+        this.showToast('MOVE CLOSER TO ALEMBIC', 1.2);
+      }
+    }
+
+    triggerIcePulse() {
+      if (this.world.pulseCooldown > 0) return;
+      const p = this.world.player;
+      this.world.icePulses.push({
+        x: p.x,
+        y: p.y,
+        radius: 12,
+        maxRadius: CONFIG.ICE_PULSE_MAX_RADIUS,
+      });
+      this.world.pulseCooldown = CONFIG.ICE_PULSE_COOLDOWN;
+      this.world.pulseCount += 1;
+      this.audio.playChime(783.99, 0.28, 0.06);
+      this.showToast('ICE PULSE', 1.1);
+    }
+
     resetGame() {
       this.world = this._createInitialWorld();
       this.playTime = 0;
@@ -2249,6 +2358,7 @@
       this.accumulator = 0;
       this.setState(GameState.PLAYING);
       this.audio.playChime(587.33, 0.24, 0.055);
+      this.showToast('RESTARTED', 1.1);
       if (typeof this.canvas.focus === 'function') {
         this.canvas.focus();
       }
@@ -2318,16 +2428,21 @@
           this.startGame();
         }
       } else if (this.state === GameState.PLAYING) {
-        if (this.input.wasPressed('KeyC')) {
+        if (this.input.wasPressed('KeyE')) {
+          this.audio.unlock();
+          this.triggerInteract();
+        } else if (this.input.wasPressed('Space')) {
+          this.audio.unlock();
+          this.triggerIcePulse();
+        } else if (this.input.wasPressed('KeyC')) {
           this.world.player.stealthToggle = !this.world.player.stealthToggle;
-        }
-        if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyP')) {
-          this.pauseGame();
-        } else if (this.input.wasPressed('KeyR')) {
+        } else if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyP') || this.input.wasPressed('KeyR')) {
           this.resetGame();
         }
       } else if (this.state === GameState.PAUSED) {
-        if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyP') || this.input.wasPressed('Enter')) {
+        if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyP')) {
+          this.resetGame();
+        } else if (this.input.wasPressed('Enter')) {
           this.resumeGame();
         } else if (this.input.wasPressed('KeyR')) {
           this.resetGame();
@@ -2383,6 +2498,27 @@
         this.world.ripples[i].progress += dt * 0.85;
         if (this.world.ripples[i].progress >= 1) {
           this.world.ripples.splice(i, 1);
+        }
+      }
+
+      // Dynamic ice pulse rings & cooldown
+      if (this.world.pulseCooldown > 0) {
+        this.world.pulseCooldown = Math.max(0, this.world.pulseCooldown - dt);
+      }
+      for (let i = this.world.icePulses.length - 1; i >= 0; i--) {
+        const ip = this.world.icePulses[i];
+        ip.radius += CONFIG.ICE_PULSE_SPEED * dt;
+        if (ip.radius >= ip.maxRadius) {
+          this.world.icePulses.splice(i, 1);
+        }
+      }
+      if (this.world.interactBurst > 0) {
+        this.world.interactBurst = Math.max(0, this.world.interactBurst - dt * 1.4);
+      }
+      if (this.world.toastTimer > 0) {
+        this.world.toastTimer -= dt;
+        if (this.world.toastTimer <= 0 && this.ui.hudToast) {
+          this.ui.hudToast.classList.add('hidden');
         }
       }
 
@@ -2627,6 +2763,11 @@
       if (this.ui.hudStance && this.state !== GameState.TITLE && this.world.player) {
         this.ui.hudStance.textContent = this.world.player.stance;
       }
+      if (this.ui.hudPulse && this.state !== GameState.TITLE) {
+        this.ui.hudPulse.textContent = this.world.pulseCooldown > 0
+          ? `${this.world.pulseCooldown.toFixed(1)}s`
+          : 'READY';
+      }
 
       if (this.debugVisible) {
         if (this.ui.dbgFps) this.ui.dbgFps.textContent = String(Math.round(this.fps));
@@ -2643,6 +2784,12 @@
         }
         if (this.ui.dbgVel && this.world.player) {
           this.ui.dbgVel.textContent = `${Math.round(this.world.player.vx)}, ${Math.round(this.world.player.vy)}`;
+        }
+        if (this.ui.dbgInteract) {
+          this.ui.dbgInteract.textContent = String(this.world.interactCount);
+        }
+        if (this.ui.dbgPulse) {
+          this.ui.dbgPulse.textContent = String(this.world.pulseCount);
         }
         if (this.ui.dbgCam) {
           this.ui.dbgCam.textContent = `${Math.round(this.world.camera.x)}, ${Math.round(this.world.camera.y)}`;
