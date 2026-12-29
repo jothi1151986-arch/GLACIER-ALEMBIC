@@ -2833,6 +2833,7 @@
         hudVapor: document.getElementById('hud-vapor'),
         hudAssemblies: document.getElementById('hud-assemblies'),
         hudPurity: document.getElementById('hud-purity'),
+        hudTemp: document.getElementById('hud-temp'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -2991,6 +2992,8 @@
         vaporRequired: 0,
         purifyProgress: 0,
         elixirsPurified: 0,
+        flaskTemp: 28,
+        tempWarned: false,
         levelAssemblies: [],
         levelShards: [],
         levelPillars: [],
@@ -3164,6 +3167,8 @@
       this.world.vaporRequired = this.world.levelVents.length;
       this.world.purifyProgress = 0;
       this.world.elixirsPurified = 0;
+      this.world.flaskTemp = 28;
+      this.world.tempWarned = false;
       this.world.vaporBursts = [];
       this.world.levelAssemblies = (def.assemblies || []).map((a) => ({
         nx: a.nx,
@@ -3374,8 +3379,10 @@
       });
       this.world.pulseCooldown = CONFIG.ICE_PULSE_COOLDOWN;
       this.world.pulseCount += 1;
+      this.world.flaskTemp = Math.max(18, this.world.flaskTemp - 22);
+      if (this.world.flaskTemp < 70) this.world.tempWarned = false;
       this.audio.playChime(783.99, 0.28, 0.06);
-      this.showToast('ICE PULSE', 1.1);
+      this.showToast('ICE PULSE · COOLED', 1.1);
     }
 
     resetGame() {
@@ -3717,7 +3724,9 @@
       p.crouch = lerp(p.crouch, targetCrouch, 1 - Math.exp(-10 * dt));
 
       // Condense-driven stealth: holding stealth purifies collected vapor fractions into pure elixirs
-      if (stealthActive && this.world.vaporCollected > this.world.elixirsPurified) {
+      const purifying = stealthActive && this.world.vaporCollected > this.world.elixirsPurified;
+      if (purifying) {
+        this.world.flaskTemp = Math.min(100, this.world.flaskTemp + dt * 14);
         this.world.purifyProgress += dt * 0.45;
         if (this.world.purifyProgress >= 1) {
           this.world.purifyProgress = 0;
@@ -3725,6 +3734,22 @@
           this.audio.playChime(987.77, 0.32, 0.06);
           this.showToast(`PURE ELIXIR #${this.world.elixirsPurified} ISOLATED`, 1.5);
         }
+      } else {
+        this.world.flaskTemp = Math.max(24, this.world.flaskTemp - dt * 6.5);
+      }
+
+      if (this.world.flaskTemp >= 75 && !this.world.tempWarned) {
+        this.world.tempWarned = true;
+        this.audio.playChime(293.66, 0.25, 0.06);
+        this.showToast('TEMP WARNING · USE [SPACE]', 1.6);
+      } else if (this.world.flaskTemp < 68) {
+        this.world.tempWarned = false;
+      }
+
+      if (this.world.flaskTemp >= 100) {
+        this.audio.playChime(174.61, 0.4, 0.075);
+        this.showToast('FLASK OVERHEATED', 1.6);
+        this.setState(GameState.GAME_OVER);
       }
 
       const targetLean = p.stance === 'RUN' ? 8 : p.stance === 'STEALTH' ? 5.5 : p.stance === 'WALK' ? 3 : 0;
@@ -4010,6 +4035,13 @@
       if (this.ui.hudPurity && this.state !== GameState.TITLE) {
         const pct = Math.round(clamp(this.world.purifyProgress, 0, 1) * 100);
         this.ui.hudPurity.textContent = `${pct}% · ${this.world.elixirsPurified}E`;
+      }
+      if (this.ui.hudTemp && this.state !== GameState.TITLE) {
+        const temp = Math.round(this.world.flaskTemp);
+        this.ui.hudTemp.textContent = `${temp}°C`;
+        if (this.ui.hudTemp.style) {
+          this.ui.hudTemp.style.color = temp >= 85 ? '#ff6b6b' : temp >= 70 ? '#ffd68c' : '#dff9ff';
+        }
       }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
