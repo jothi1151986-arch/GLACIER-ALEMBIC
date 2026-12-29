@@ -144,18 +144,50 @@
     }),
     Object.freeze({
       id: 2,
-      name: 'Shattered Mirror',
-      subtitle: 'Navigate around ice pillars and gather 3 frost shards.',
-      spawn: { nx: 0.16, ny: 0.86 },
+      name: 'Blueglass Ravine',
+      subtitle: 'Cross narrow ice bridges over deep crevasses and evade the Crystal Sentinels.',
+      spawn: { nx: 0.14, ny: 0.85 },
       lightningDelay: 6.5,
       shards: [
-        { nx: 0.24, ny: 0.76 },
-        { nx: 0.50, ny: 0.90 },
-        { nx: 0.80, ny: 0.77 },
+        { nx: 0.23, ny: 0.78 },
+        { nx: 0.50, ny: 0.91 },
+        { nx: 0.82, ny: 0.79 },
       ],
       pillars: [
-        { nx: 0.33, ny: 0.84, r: 22 },
-        { nx: 0.67, ny: 0.84, r: 22 },
+        { nx: 0.28, ny: 0.89, r: 18 },
+        { nx: 0.74, ny: 0.89, r: 18 },
+      ],
+      crevasses: [
+        { nx: 0.36, w: 0.048, topNy: 0.69, botNy: 0.99 },
+        { nx: 0.64, w: 0.048, topNy: 0.69, botNy: 0.99 },
+      ],
+      bridges: [
+        { nx: 0.36, w: 0.078, ny: 0.84, h: 0.085 },
+        { nx: 0.64, w: 0.078, ny: 0.84, h: 0.085 },
+      ],
+      movingBlocks: [
+        { nx: 0.20, ny: 0.82, minNy: 0.73, maxNy: 0.91, r: 18, speed: 58, dir: 1 },
+        { nx: 0.78, ny: 0.82, minNy: 0.73, maxNy: 0.91, r: 18, speed: 74, dir: -1 },
+      ],
+      watchers: [
+        {
+          kind: 'sentinel',
+          waypoints: [
+            { nx: 0.44, ny: 0.76 },
+            { nx: 0.56, ny: 0.76 },
+          ],
+          speed: 44,
+          detectRange: 64,
+        },
+        {
+          kind: 'sentinel',
+          waypoints: [
+            { nx: 0.46, ny: 0.82 },
+            { nx: 0.56, ny: 0.82 },
+          ],
+          speed: 96,
+          detectRange: 56,
+        },
       ],
     }),
     Object.freeze({
@@ -852,6 +884,11 @@
       // 7. Reflective Frozen Lake & Surface Details
       this._drawFrozenLake(ctx, w, h, horizonY, world, state, t, camX, flash);
 
+      // 7a. Deep Blueglass Crevasses & Narrow Ice Bridges
+      if (world.levelCrevasses && world.levelCrevasses.length > 0) {
+        this._drawCrevassesAndBridges(ctx, w, h, world.levelCrevasses, world.levelBridges || [], flash);
+      }
+
       // 7b. Snow Paths winding across the frozen lake
       if (state !== GameState.TITLE) {
         this._drawSnowPaths(ctx, w, h, horizonY);
@@ -874,6 +911,9 @@
       }
       if (world.levelPillars && world.levelPillars.length > 0) {
         this._drawLevelPillars(ctx, w, h, world.levelPillars, flash);
+      }
+      if (world.levelMovingBlocks && world.levelMovingBlocks.length > 0) {
+        this._drawMovingBlocks(ctx, w, h, world.levelMovingBlocks, flash);
       }
       if (world.levelWatchers && world.levelWatchers.length > 0) {
         this._drawIceWatchers(ctx, w, h, world.levelWatchers, t);
@@ -1921,6 +1961,71 @@
       ctx.restore();
     }
 
+    _drawCrevassesAndBridges(ctx, w, h, crevasses, bridges, flash) {
+      ctx.save();
+      for (let i = 0; i < crevasses.length; i++) {
+        const c = crevasses[i];
+        const x = (c.nx - c.w * 0.5) * w;
+        const cw = c.w * w;
+        const y = c.topNy * h;
+        const ch = (c.botNy - c.topNy) * h;
+
+        const g = ctx.createLinearGradient(x, y, x + cw, y);
+        g.addColorStop(0, '#07223a');
+        g.addColorStop(0.5, '#01050c');
+        g.addColorStop(1, '#07223a');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, cw, ch);
+
+        ctx.strokeStyle = `rgba(114, 228, 255, ${(0.55 + flash * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, cw, ch);
+      }
+
+      for (let i = 0; i < bridges.length; i++) {
+        const b = bridges[i];
+        const bx = (b.nx - b.w * 0.5) * w;
+        const bw = b.w * w;
+        const by = (b.ny - b.h * 0.5) * h;
+        const bh = b.h * h;
+
+        const bg = ctx.createLinearGradient(bx, by, bx, by + bh);
+        bg.addColorStop(0, '#8fe8ff');
+        bg.addColorStop(0.5, '#3b9dc2');
+        bg.addColorStop(1, '#1b5f82');
+        ctx.fillStyle = bg;
+        ctx.fillRect(bx, by, bw, bh);
+
+        ctx.strokeStyle = '#dffaff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
+      }
+      ctx.restore();
+    }
+
+    _drawMovingBlocks(ctx, w, h, blocks, flash) {
+      ctx.save();
+      for (let i = 0; i < blocks.length; i++) {
+        const mb = blocks[i];
+        const r = mb.r;
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(mb.x, mb.y + 6, r * 1.1, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const g = ctx.createLinearGradient(mb.x - r, mb.y - r, mb.x + r, mb.y + r);
+        g.addColorStop(0, '#d8f6ff');
+        g.addColorStop(0.5, '#46a8cf');
+        g.addColorStop(1, '#103554');
+        ctx.fillStyle = g;
+        ctx.fillRect(mb.x - r, mb.y - r * 0.85, r * 2, r * 1.7);
+        ctx.strokeStyle = `rgba(220, 250, 255, ${(0.6 + flash * 0.3).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(mb.x - r, mb.y - r * 0.85, r * 2, r * 1.7);
+      }
+      ctx.restore();
+    }
+
     _drawSnowPaths(ctx, w, h, horizonY) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -2627,6 +2732,9 @@
         levelPillars: [],
         levelRocks: [],
         levelVents: [],
+        levelCrevasses: [],
+        levelBridges: [],
+        levelMovingBlocks: [],
         levelWatchers: [],
         spotlight: null,
         interactBurst: 0,
@@ -2782,6 +2890,13 @@
       this.world.levelPillars = def.pillars.map((p) => ({ nx: p.nx, ny: p.ny, r: p.r }));
       this.world.levelRocks = (def.rocks || []).map((r) => ({ nx: r.nx, ny: r.ny, r: r.r }));
       this.world.levelVents = (def.vapourVents || []).map((v) => ({ nx: v.nx, ny: v.ny, r: v.r }));
+      this.world.levelCrevasses = (def.crevasses || []).map((c) => ({ ...c }));
+      this.world.levelBridges = (def.bridges || []).map((b) => ({ ...b }));
+      this.world.levelMovingBlocks = (def.movingBlocks || []).map((mb) => ({
+        ...mb,
+        x: this.renderer.width * mb.nx,
+        y: this.renderer.height * mb.ny,
+      }));
       this.world.levelWatchers = (def.watchers || []).map((wt) => {
         const start = wt.waypoints[0];
         return {
@@ -3153,6 +3268,15 @@
         }
       }
 
+      // Level-specific moving ice blocks
+      const blocks = this.world.levelMovingBlocks || [];
+      for (let i = 0; i < blocks.length; i++) {
+        const mb = blocks[i];
+        if (CollisionSystem.resolveCircle(player, mb.x, mb.y, mb.r)) {
+          hit = true;
+        }
+      }
+
       // Auto-collect frost shards on contact
       const shards = this.world.levelShards || [];
       for (let i = 0; i < shards.length; i++) {
@@ -3284,6 +3408,49 @@
       const h = this.renderer.height;
       const p = this.world.player;
       const isStealth = p.stance === 'STEALTH';
+
+      // Move sliding ice block obstacles
+      const blocks = this.world.levelMovingBlocks || [];
+      for (let i = 0; i < blocks.length; i++) {
+        const mb = blocks[i];
+        mb.x = mb.nx * w;
+        mb.y += mb.speed * mb.dir * dt;
+        const minY = mb.minNy * h;
+        const maxY = mb.maxNy * h;
+        if (mb.y <= minY) { mb.y = minY; mb.dir = 1; }
+        if (mb.y >= maxY) { mb.y = maxY; mb.dir = -1; }
+      }
+
+      // Check deep crevasses (safe if standing on a narrow ice bridge)
+      const crevasses = this.world.levelCrevasses || [];
+      const bridges = this.world.levelBridges || [];
+      for (let i = 0; i < crevasses.length; i++) {
+        const c = crevasses[i];
+        const x1 = (c.nx - c.w * 0.5) * w;
+        const x2 = (c.nx + c.w * 0.5) * w;
+        const y1 = c.topNy * h;
+        const y2 = c.botNy * h;
+        if (p.x > x1 && p.x < x2 && p.y > y1 && p.y < y2) {
+          let onBridge = false;
+          for (let b = 0; b < bridges.length; b++) {
+            const br = bridges[b];
+            const bx1 = (br.nx - br.w * 0.5) * w;
+            const bx2 = (br.nx + br.w * 0.5) * w;
+            const by1 = (br.ny - br.h * 0.5) * h;
+            const by2 = (br.ny + br.h * 0.5) * h;
+            if (p.x >= bx1 && p.x <= bx2 && p.y >= by1 && p.y <= by2) {
+              onBridge = true;
+              break;
+            }
+          }
+          if (!onBridge) {
+            this.audio.playChime(174.61, 0.35, 0.07);
+            this.showToast('FELL INTO CREVASSE', 1.5);
+            this.setState(GameState.GAME_OVER);
+            return;
+          }
+        }
+      }
 
       // Check if player is concealed inside a vapour vent cloud
       let inVapour = false;
