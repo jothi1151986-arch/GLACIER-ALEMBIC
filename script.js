@@ -2440,8 +2440,8 @@
         ctx.lineWidth = 1.4;
         ctx.stroke();
 
-        // Glowing sensor eye
-        ctx.fillStyle = stunned ? '#88b4cc' : gw.alert ? '#ff5555' : '#ffcf70';
+        // Glowing sensor eye tinted by AI state
+        ctx.fillStyle = stunned ? '#88b4cc' : gw.aiState === 'CHASE' || gw.alert ? '#ff5555' : gw.aiState === 'SEARCH' ? '#ffa64d' : '#ffcf70';
         ctx.beginPath();
         ctx.arc(gx, gy - 2, 4.5, 0, Math.PI * 2);
         ctx.fill();
@@ -3211,6 +3211,10 @@
           pursuitSpeed: wt.pursuitSpeed || wt.speed,
           detectRange: wt.detectRange,
           alertRange: wt.alertRange || wt.detectRange * 1.4,
+          aiState: 'PATROL',
+          searchX: this.renderer.width * start.nx,
+          searchY: this.renderer.height * start.ny,
+          searchTimer: 0,
           stunTimer: 0,
           alert: false,
         };
@@ -3885,6 +3889,8 @@
           const ip = this.world.icePulses[k];
           if (CollisionSystem.distance(gw.x, gw.y, ip.x, ip.y) <= ip.radius + 14 && gw.stunTimer <= 0) {
             gw.stunTimer = 2.6;
+            gw.aiState = 'PATROL';
+            gw.searchTimer = 0;
             this.showToast('WATCHER STUNNED', 1.2);
           }
         }
@@ -3894,18 +3900,45 @@
           continue;
         }
 
-        // Slow patrol movement (or faster pursuit for Glacier Golem in alert range)
+        // Unique AI behaviors: PATROL, SEARCH (investigate last seen), CHASE (pursuit)
         const distToPlayer = CollisionSystem.distance(p.x, p.y, gw.x, gw.y);
         const effAlertRange = inVapour ? gw.alertRange * 0.35 : isStealth ? gw.alertRange * 0.55 : gw.alertRange;
         if ((gw.kind === 'golem' || gw.kind === 'ancient') && distToPlayer <= effAlertRange) {
           gw.alert = true;
+          gw.aiState = 'CHASE';
+          gw.searchX = p.x;
+          gw.searchY = p.y;
+          gw.searchTimer = 2.5;
           const pdx = p.x - gw.x;
           const pdy = p.y - gw.y;
           if (distToPlayer > 1) {
             gw.x += (pdx / distToPlayer) * gw.pursuitSpeed * dt;
             gw.y += (pdy / distToPlayer) * gw.pursuitSpeed * dt;
           }
+        } else if (gw.kind === 'stalker' && this.world.detectionMeter >= 25 && !inVapour) {
+          gw.aiState = 'SEARCH';
+          gw.searchX = p.x;
+          gw.searchY = p.y;
+          gw.searchTimer = 2.2;
+          const sdx = gw.searchX - gw.x;
+          const sdy = gw.searchY - gw.y;
+          const sdist = Math.hypot(sdx, sdy);
+          if (sdist > 6) {
+            gw.x += (sdx / sdist) * gw.speed * 1.15 * dt;
+            gw.y += (sdy / sdist) * gw.speed * 1.15 * dt;
+          }
+        } else if (gw.searchTimer > 0) {
+          gw.aiState = 'SEARCH';
+          gw.searchTimer = Math.max(0, gw.searchTimer - dt);
+          const sdx = gw.searchX - gw.x;
+          const sdy = gw.searchY - gw.y;
+          const sdist = Math.hypot(sdx, sdy);
+          if (sdist > 6) {
+            gw.x += (sdx / sdist) * gw.speed * 0.9 * dt;
+            gw.y += (sdy / sdist) * gw.speed * 0.9 * dt;
+          }
         } else {
+          gw.aiState = 'PATROL';
           const target = gw.waypoints[gw.wpIndex];
           const tx = target.nx * w;
           const ty = target.ny * h;
