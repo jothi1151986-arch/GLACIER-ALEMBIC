@@ -2833,7 +2833,11 @@
         levelSelectScreen: document.getElementById('level-select-screen'),
         instructionsScreen: document.getElementById('instructions-screen'),
         settingsScreen: document.getElementById('settings-screen'),
+        scoreboardScreen: document.getElementById('scoreboard-screen'),
+        scoreboardList: document.getElementById('scoreboard-list'),
         btnLevels: document.getElementById('btn-levels'),
+        btnScoreboard: document.getElementById('btn-scoreboard'),
+        btnSbBack: document.getElementById('btn-sb-back'),
         btnInstructions: document.getElementById('btn-instructions'),
         btnSettings: document.getElementById('btn-settings'),
         btnLsBack: document.getElementById('btn-ls-back'),
@@ -3146,6 +3150,7 @@
         if (this.ui.levelSelectScreen) this.ui.levelSelectScreen.classList.add('hidden');
         if (this.ui.instructionsScreen) this.ui.instructionsScreen.classList.add('hidden');
         if (this.ui.settingsScreen) this.ui.settingsScreen.classList.add('hidden');
+        if (this.ui.scoreboardScreen) this.ui.scoreboardScreen.classList.add('hidden');
         if (this.ui.titleScreen) this.ui.titleScreen.classList.remove('hidden');
       };
       if (this.ui.btnLevels) {
@@ -3154,6 +3159,13 @@
           openOverlay(this.ui.levelSelectScreen);
         });
       }
+      if (this.ui.btnScoreboard) {
+        this.ui.btnScoreboard.addEventListener('click', () => {
+          this._renderScoreboard();
+          openOverlay(this.ui.scoreboardScreen);
+        });
+      }
+      if (this.ui.btnSbBack) this.ui.btnSbBack.addEventListener('click', closeOverlays);
       if (this.ui.btnInstructions) {
         this.ui.btnInstructions.addEventListener('click', () => openOverlay(this.ui.instructionsScreen));
       }
@@ -3198,6 +3210,43 @@
       this.score += 150;
       this._saveProfile();
       this.showToast(`ACHIEVEMENT: ${label} (+150)`, 1.8);
+    }
+
+    _loadScoreboard() {
+      try {
+        if (!global.localStorage) return [];
+        const raw = global.localStorage.getItem('ga_scoreboard');
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    _recordScore() {
+      const list = this._loadScoreboard();
+      list.push({
+        name: this.playerName,
+        score: this.score,
+        levelsCompleted: this.levelIndex + 1,
+      });
+      list.sort((a, b) => b.score - a.score);
+      const top = list.slice(0, 8);
+      try {
+        if (global.localStorage) global.localStorage.setItem('ga_scoreboard', JSON.stringify(top));
+      } catch (_) { /* ignore */ }
+    }
+
+    _renderScoreboard() {
+      if (!this.ui.scoreboardList) return;
+      const list = this._loadScoreboard();
+      if (list.length === 0) {
+        this.ui.scoreboardList.textContent = 'No scores recorded yet.';
+        return;
+      }
+      this.ui.scoreboardList.textContent = list
+        .map((e, i) => `${i + 1}. ${e.name} — ${e.score} pts (Lvl ${e.levelsCompleted})`)
+        .join('\n');
     }
 
     _syncLevelButtons() {
@@ -3529,6 +3578,7 @@
             this.unlockedLevels = nextIdx + 1;
           }
           this._saveProfile();
+          this._recordScore();
           this.audio.playChime(783.99, 0.42, 0.07);
           const def = LEVEL_DEFS[this.levelIndex];
           if (this.ui.lcEyebrow) this.ui.lcEyebrow.textContent = `LEVEL ${def.id} COMPLETE · +500 PTS · +25 HP`;

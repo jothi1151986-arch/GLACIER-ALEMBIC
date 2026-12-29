@@ -128,7 +128,7 @@
     <!-- Title / Start Screen Overlay -->
     <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
       <div class="glass-panel">
-        <p class="eyebrow">PHASE 21 &middot; REWARDS &amp; ACHIEVEMENTS</p>
+        <p class="eyebrow">PHASE 22 &middot; SCOREBOARD</p>
         <h1 id="game-title" class="game-title">GLACIER<br>ALEMBIC</h1>
         <p class="game-subtitle">Distill light from ancient frost.</p>
         <div class="profile-box">
@@ -138,6 +138,7 @@
           <button id="btn-start" class="btn btn-primary" type="button">PLAY</button>
           <button id="btn-continue" class="btn btn-secondary hidden" type="button">CONTINUE</button>
           <button id="btn-levels" class="btn btn-secondary" type="button">LEVEL SELECT</button>
+          <button id="btn-scoreboard" class="btn btn-secondary" type="button">SCOREBOARD</button>
           <button id="btn-instructions" class="btn btn-ghost" type="button">INSTRUCTIONS</button>
           <button id="btn-settings" class="btn btn-ghost" type="button">SETTINGS</button>
         </div>
@@ -224,6 +225,18 @@
         </p>
         <div class="panel-actions">
           <button id="btn-inst-back" class="btn btn-primary" type="button">BACK</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scoreboard Overlay -->
+    <section id="scoreboard-screen" class="overlay-screen hidden" aria-labelledby="sb-title">
+      <div class="glass-panel glass-panel-compact">
+        <p class="eyebrow">HALL OF ALCHEMISTS</p>
+        <h2 id="sb-title" class="panel-title">SCOREBOARD</h2>
+        <div id="scoreboard-list" style="text-align:left; font-family:var(--font-mono); font-size:0.78rem; margin-bottom:18px; line-height:1.8; color:var(--frost-bright);">No scores recorded yet.</div>
+        <div class="panel-actions">
+          <button id="btn-sb-back" class="btn btn-primary" type="button">BACK</button>
         </div>
       </div>
     </section>
