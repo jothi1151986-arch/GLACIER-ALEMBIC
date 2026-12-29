@@ -80,7 +80,7 @@ body {
   justify-content: center;
   padding: 24px;
   background: rgba(4, 10, 19, 0.28);
-  transition: opacity 280ms ease, visibility 280ms ease;
+  transition: opacity 280ms ease, visibility 280ms ease, transform 280ms ease;
   z-index: 20;
 }
 
