@@ -279,6 +279,11 @@
         { nx: 0.50, ny: 0.80, r: 46, machine: true },
         { nx: 0.76, ny: 0.80, r: 44, machine: true },
       ],
+      assemblies: [
+        { nx: 0.29, ny: 0.78, label: 'WEST CONDENSER' },
+        { nx: 0.50, ny: 0.86, label: 'BRIDGE COIL' },
+        { nx: 0.71, ny: 0.78, label: 'EAST CONDENSER' },
+      ],
       watchers: [
         {
           kind: 'golem',
@@ -328,6 +333,10 @@
       vapourVents: [
         { nx: 0.34, ny: 0.78, r: 44, machine: true },
         { nx: 0.66, ny: 0.78, r: 44, machine: true },
+      ],
+      assemblies: [
+        { nx: 0.30, ny: 0.86, label: 'AURORA COIL' },
+        { nx: 0.70, ny: 0.86, label: 'SANCTUM COIL' },
       ],
       movingBlocks: [
         { nx: 0.50, ny: 0.82, minNy: 0.76, maxNy: 0.92, r: 18, speed: 82, dir: 1 },
@@ -1027,6 +1036,9 @@
       }
       if (world.vaporBursts && world.vaporBursts.length > 0) {
         this._drawVaporBursts(ctx, world.vaporBursts);
+      }
+      if (world.levelAssemblies && world.levelAssemblies.length > 0) {
+        this._drawAlembicAssemblies(ctx, w, h, horizonY, world.levelAssemblies, world.player, t, camX * 0.72);
       }
       if (world.levelPillars && world.levelPillars.length > 0) {
         this._drawLevelPillars(ctx, w, h, world.levelPillars, flash);
@@ -2274,6 +2286,66 @@
       ctx.restore();
     }
 
+    _drawAlembicAssemblies(ctx, w, h, horizonY, assemblies, player, t, offsetX) {
+      const altarX = w * 0.5 + offsetX;
+      const altarY = horizonY + (h - horizonY) * 0.31 - 14;
+      ctx.save();
+      for (let i = 0; i < assemblies.length; i++) {
+        const a = assemblies[i];
+        const ax = a.nx * w;
+        const ay = a.ny * h;
+        const near = player && Math.hypot(player.x - ax, player.y - ay) <= 72;
+
+        // Glowing conduit line to main Alembic Altar once connected
+        if (a.state === 'PROCESSING' || a.state === 'READY') {
+          ctx.strokeStyle = a.state === 'READY'
+            ? 'rgba(114, 255, 224, 0.55)'
+            : `rgba(232, 184, 109, ${(0.35 + 0.25 * Math.sin(t * 6)).toFixed(3)})`;
+          ctx.lineWidth = a.state === 'READY' ? 3 : 2;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay - 12);
+          ctx.lineTo(altarX, altarY);
+          ctx.stroke();
+        }
+
+        // Brass/glass assembly pedestal
+        ctx.fillStyle = a.state === 'READY' ? '#1c6d7a' : '#13324d';
+        ctx.strokeStyle = a.state === 'READY' ? '#72ffe0' : a.state === 'PROCESSING' ? '#ffd68c' : '#e8b86d';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(ax, ay, 22, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Spinning internal condenser coil ring
+        const r = 12;
+        const pulse = a.state === 'PROCESSING' ? Math.sin(t * 9) * 2 : 0;
+        ctx.fillStyle = a.state === 'READY' ? 'rgba(114, 255, 224, 0.72)' : a.state === 'PROCESSING' ? 'rgba(255, 214, 140, 0.75)' : 'rgba(114, 228, 255, 0.28)';
+        ctx.beginPath();
+        ctx.arc(ax, ay - 14, r + pulse * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Processing progress ring
+        if (a.state === 'PROCESSING') {
+          ctx.strokeStyle = '#72ffe0';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(ax, ay - 14, 18, -Math.PI * 0.5, -Math.PI * 0.5 + a.progress * Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Interaction / status indicator dot above machine
+        if (near || a.state !== 'IDLE') {
+          ctx.fillStyle = a.state === 'READY' ? '#72ffe0' : a.state === 'PROCESSING' ? '#ffd68c' : '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ax, ay - 36, near ? 5 : 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
     _drawVaporBursts(ctx, bursts) {
       ctx.save();
       for (let i = 0; i < bursts.length; i++) {
@@ -2759,6 +2831,7 @@
         hudLevel: document.getElementById('hud-level'),
         hudObjective: document.getElementById('hud-objective'),
         hudVapor: document.getElementById('hud-vapor'),
+        hudAssemblies: document.getElementById('hud-assemblies'),
         hudTime: document.getElementById('hud-time'),
         hudStance: document.getElementById('hud-stance'),
         hudPulse: document.getElementById('hud-pulse'),
@@ -2915,6 +2988,7 @@
         vaporBursts: [],
         vaporCollected: 0,
         vaporRequired: 0,
+        levelAssemblies: [],
         levelShards: [],
         levelPillars: [],
         levelRocks: [],
@@ -3086,6 +3160,13 @@
       this.world.vaporCollected = 0;
       this.world.vaporRequired = this.world.levelVents.length;
       this.world.vaporBursts = [];
+      this.world.levelAssemblies = (def.assemblies || []).map((a) => ({
+        nx: a.nx,
+        ny: a.ny,
+        label: a.label || 'ASSEMBLY',
+        state: 'IDLE',
+        progress: 0,
+      }));
       this.world.levelCrevasses = (def.crevasses || []).map((c) => ({ ...c }));
       this.world.levelBridges = (def.bridges || []).map((b) => ({ ...b }));
       this.world.levelMovingBlocks = (def.movingBlocks || []).map((mb) => ({
@@ -3205,6 +3286,23 @@
       // 1. Prioritize nearby uncollected vapor sources unless ready to distill at altar
       const readyToDistill = this.objectives.allShardsCollected() && dist <= CONFIG.INTERACT_RADIUS;
       if (!readyToDistill) {
+        // 1a. Check nearby IDLE Alembic Assemblies to connect & process vapor
+        const assemblies = this.world.levelAssemblies || [];
+        for (let i = 0; i < assemblies.length; i++) {
+          const a = assemblies[i];
+          if (a.state !== 'IDLE') continue;
+          const ax = a.nx * w;
+          const ay = a.ny * h;
+          if (CollisionSystem.distance(p.x, p.y, ax, ay) <= 76) {
+            a.state = 'PROCESSING';
+            a.progress = 0;
+            this.world.interactCount += 1;
+            this.audio.playChime(523.25, 0.25, 0.06);
+            this.showToast(`${a.label} ONLINE`, 1.4);
+            return;
+          }
+        }
+
         const vents = this.world.levelVents || [];
         for (let i = 0; i < vents.length; i++) {
           const v = vents[i];
@@ -3432,6 +3530,20 @@
           vb.radius += 110 * dt;
           vb.life -= dt * 1.4;
           if (vb.life <= 0) this.world.vaporBursts.splice(i, 1);
+        }
+      }
+      if (this.world.levelAssemblies) {
+        for (let i = 0; i < this.world.levelAssemblies.length; i++) {
+          const a = this.world.levelAssemblies[i];
+          if (a.state === 'PROCESSING') {
+            a.progress += dt * 0.45;
+            if (a.progress >= 1) {
+              a.progress = 1;
+              a.state = 'READY';
+              this.audio.playChime(880, 0.28, 0.05);
+              this.showToast(`${a.label} READY`, 1.3);
+            }
+          }
         }
       }
       if (this.world.interactBurst > 0) {
@@ -3861,6 +3973,14 @@
       }
       if (this.ui.hudVapor && this.state !== GameState.TITLE) {
         this.ui.hudVapor.textContent = `${this.world.vaporCollected}/${this.world.vaporRequired}`;
+      }
+      if (this.ui.hudAssemblies && this.state !== GameState.TITLE) {
+        const list = this.world.levelAssemblies || [];
+        let ready = 0;
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].state === 'READY') ready += 1;
+        }
+        this.ui.hudAssemblies.textContent = `${ready}/${list.length}`;
       }
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
