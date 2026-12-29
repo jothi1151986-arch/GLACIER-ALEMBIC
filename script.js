@@ -33,6 +33,15 @@
     TRAIL_LENGTH: 22,
     ESSENCE_SPEED: 340,
     ESSENCE_DRAG: 0.88,
+    PLAYER_WALK_SPEED: 195,
+    PLAYER_RUN_SPEED: 345,
+    PLAYER_STEALTH_SPEED: 105,
+    PLAYER_ACCEL: 1450,
+    PLAYER_FRICTION: 10.5,
+    PLAYER_RADIUS: 18,
+    PLAYER_WALK_ANIM_SPEED: 8.5,
+    PLAYER_RUN_ANIM_SPEED: 14.5,
+    PLAYER_STEALTH_ANIM_SPEED: 5.0,
     LIGHTNING_MIN_DELAY: 5.5,
     LIGHTNING_MAX_DELAY: 11.5,
     COLORS: Object.freeze({
@@ -440,6 +449,14 @@
       return { x, y };
     }
 
+    isRunning() {
+      return this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+    }
+
+    isStealthHeld() {
+      return this.isDown('ControlLeft') || this.isDown('ControlRight');
+    }
+
     consumeFrame() {
       this.keysPressed.clear();
       this.keysReleased.clear();
@@ -627,12 +644,17 @@
       // 8. Drifting Frost Mist Banks
       this._drawMistBanks(ctx, w, h, horizonY, world.mistBanks, t, camX * 0.5, flash);
 
-      // 9. Centerpiece Glacial Dais & Alembic Vessel
-      this._drawAlembicAltar(ctx, w, h, horizonY, world, t, camX * 0.72, flash);
-
-      // 10. Interactive Essence Orb + Dynamic Light Pool
-      if (state === GameState.PLAYING || state === GameState.PAUSED) {
-        this._drawEssence(ctx, world.essence, horizonY, t);
+      // 9 & 10. Y-sorted Centerpiece Dais & Player Character (depth feel)
+      const daisBaseY = horizonY + (h - horizonY) * 0.31;
+      const showPlayer = state === GameState.PLAYING || state === GameState.PAUSED;
+      if (showPlayer && world.player && world.player.y < daisBaseY) {
+        this._drawPlayer(ctx, world.player, horizonY, t, flash);
+        this._drawAlembicAltar(ctx, w, h, horizonY, world, t, camX * 0.72, flash);
+      } else {
+        this._drawAlembicAltar(ctx, w, h, horizonY, world, t, camX * 0.72, flash);
+        if (showPlayer && world.player) {
+          this._drawPlayer(ctx, world.player, horizonY, t, flash);
+        }
       }
 
       // 11. Midground Snow & Luminous Aurora Motes
@@ -1396,6 +1418,252 @@
       ctx.restore();
     }
 
+    _drawPlayer(ctx, player, horizonY, t, flash) {
+      const px = player.x;
+      const py = player.y;
+      const facing = player.facing >= 0 ? 1 : -1;
+      const crouch = clamp(player.crouch, 0, 1);
+      const speed = Math.hypot(player.vx, player.vy);
+      const isMoving = speed > 14;
+      const isRun = player.stance === 'RUN';
+      const isStealth = player.stance === 'STEALTH';
+      const phase = player.animPhase;
+      const s = 1.0;
+
+      ctx.save();
+
+      // Footstep frost prints fading behind the player on the ice
+      for (let i = 0; i < player.footsteps.length; i++) {
+        const fp = player.footsteps[i];
+        const a = clamp(fp.life, 0, 1) * (fp.stealth ? 0.16 : 0.34);
+        ctx.fillStyle = `rgba(215, 246, 255, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(fp.x, fp.y, fp.radius * 1.4, fp.radius * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Dynamic ground contact shadow (wider in stealth, pulsing with stride)
+      const shadowScaleX = (1.0 + crouch * 0.28 + (isRun ? 0.14 : 0)) * (1 + (isMoving ? Math.sin(phase * 2) * 0.08 : 0));
+      const shadowAlpha = isStealth ? 0.56 : 0.44 + flash * 0.12;
+      ctx.fillStyle = `rgba(2, 10, 22, ${shadowAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 3, 21 * shadowScaleX, 7.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle translucent frozen-lake reflection silhouette directly below boots
+      ctx.save();
+      ctx.globalAlpha = isStealth ? 0.12 : 0.2;
+      const reflGrad = ctx.createLinearGradient(px, py + 4, px, py + 48);
+      reflGrad.addColorStop(0, 'rgba(114, 228, 255, 0.55)');
+      reflGrad.addColorStop(1, 'rgba(14, 48, 82, 0)');
+      ctx.fillStyle = reflGrad;
+      ctx.beginPath();
+      ctx.ellipse(px, py + 24, 13 * s, 21 * (1 - crouch * 0.25), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Subtle stealth shimmer ring around feet
+      if (isStealth) {
+        const ringAlpha = 0.22 + 0.1 * Math.sin(t * 3.5);
+        ctx.strokeStyle = `rgba(98, 232, 224, ${ringAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(px, py + 2, 26, 9, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Soft lantern light pool cast onto ice around player
+      const lanternPulse = 0.92 + 0.08 * Math.sin(t * 5.2);
+      const poolR = (isStealth ? 56 : 86) * lanternPulse;
+      const poolGrad = ctx.createRadialGradient(px + facing * 12, py - 8, 2, px + facing * 10, py - 4, poolR);
+      poolGrad.addColorStop(0, isStealth ? 'rgba(98, 232, 224, 0.14)' : 'rgba(128, 240, 255, 0.24)');
+      poolGrad.addColorStop(1, 'rgba(56, 165, 216, 0)');
+      ctx.fillStyle = poolGrad;
+      ctx.beginPath();
+      ctx.ellipse(px + facing * 10, py - 2, poolR, poolR * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Breath mist puffs rising in the cold air
+      for (let i = 0; i < player.breathPuffs.length; i++) {
+        const bp = player.breathPuffs[i];
+        const a = clamp(bp.life, 0, 1) * 0.42;
+        ctx.fillStyle = `rgba(224, 248, 255, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, bp.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Compute animation kinematics
+      const bob = isMoving
+        ? Math.abs(Math.sin(phase)) * (isRun ? -7.5 : isStealth ? -2.2 : -4.2)
+        : Math.sin(t * 2.4) * 1.6;
+      const crouchOffset = crouch * 13;
+      const hipY = py - 22 + crouchOffset + bob;
+      const shoulderY = hipY - 22 + crouch * 4;
+      const headY = shoulderY - 12 + crouch * 2;
+      const leanX = player.lean * facing;
+
+      const strideAmp = !isMoving ? 0 : isRun ? 15 : isStealth ? 7 : 10.5;
+      const liftAmp = !isMoving ? 0 : isRun ? 8 : isStealth ? 2.5 : 4.5;
+      const legA = Math.sin(phase);
+      const legB = Math.sin(phase + Math.PI);
+
+      // Helper for drawing articulated leg & boot
+      const drawLeg = (swing, back) => {
+        const footX = px + swing * strideAmp * facing + (back ? -3 * facing : 3 * facing);
+        const footY = py - Math.max(0, swing) * liftAmp;
+        ctx.strokeStyle = back ? '#10243a' : '#1b3854';
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(px + leanX * 0.2, hipY);
+        ctx.lineTo(lerp(px, footX, 0.55) + facing * (isStealth ? 5 : 2), lerp(hipY, footY, 0.5));
+        ctx.lineTo(footX, footY - 2);
+        ctx.stroke();
+
+        // Insulated boot
+        ctx.fillStyle = back ? '#0a1929' : '#13283d';
+        ctx.beginPath();
+        ctx.ellipse(footX + facing * 3.5, footY - 2, 6.2, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(170, 232, 255, 0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      };
+
+      // Alpha dim slightly in stealth mode
+      if (isStealth) ctx.globalAlpha = 0.86;
+
+      // Flowing scarf trailing behind shoulders (multi-segment wave)
+      const scarfAnchorX = px + leanX * 0.85 - facing * 4;
+      const scarfAnchorY = shoulderY + 2;
+      const scarfLen = isRun ? 38 : isMoving ? 30 : 22;
+      ctx.beginPath();
+      ctx.moveTo(scarfAnchorX, scarfAnchorY);
+      const segs = 5;
+      for (let i = 1; i <= segs; i++) {
+        const r = i / segs;
+        const sx = scarfAnchorX - facing * r * scarfLen;
+        const flutter = Math.sin(t * (isRun ? 11 : 5) - r * 3.2) * (2.5 + r * (isRun ? 6 : 3.2));
+        const sy = scarfAnchorY + r * (isStealth ? 8 : 5) + flutter;
+        ctx.lineTo(sx, sy);
+      }
+      ctx.strokeStyle = '#3dcde3';
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = '#bff6ff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Back leg
+      drawLeg(legB, true);
+
+      // Back arm
+      const armSwing = isMoving ? -legA * (isRun ? 12 : isStealth ? 3.5 : 8) : 0;
+      ctx.strokeStyle = '#122940';
+      ctx.lineWidth = 5.6;
+      ctx.beginPath();
+      ctx.moveTo(px + leanX * 0.7 - facing * 4, shoulderY + 2);
+      ctx.lineTo(px + leanX * 0.4 + armSwing * facing - facing * 5, hipY - 2);
+      ctx.stroke();
+
+      // Sculpted hooded winter cloak / coat torso
+      ctx.beginPath();
+      ctx.moveTo(px + leanX * 0.9 - 10, shoulderY);
+      ctx.lineTo(px + leanX * 0.9 + 10, shoulderY);
+      ctx.quadraticCurveTo(
+        px + leanX * 0.2 + facing * 13, hipY + 4,
+        px - facing * 14, hipY + 12
+      );
+      ctx.lineTo(px + facing * 11, hipY + 11);
+      ctx.quadraticCurveTo(
+        px + leanX * 0.5 - facing * 12, shoulderY + 12,
+        px + leanX * 0.9 - 10, shoulderY
+      );
+      ctx.closePath();
+
+      const cloakGrad = ctx.createLinearGradient(px - 14, shoulderY, px + 14, hipY + 12);
+      cloakGrad.addColorStop(0, '#234a6e');
+      cloakGrad.addColorStop(0.55, '#132d48');
+      cloakGrad.addColorStop(1, '#091829');
+      ctx.fillStyle = cloakGrad;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(148, 228, 255, ${(0.38 + flash * 0.35).toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Brass alchemical belt & buckle
+      ctx.strokeStyle = CONFIG.COLORS.brassGold;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(px + leanX * 0.3 - 9, hipY - 4);
+      ctx.lineTo(px + leanX * 0.3 + 9, hipY - 4);
+      ctx.stroke();
+
+      // Fur-trimmed shoulder cowl
+      ctx.fillStyle = '#c8e9f5';
+      ctx.beginPath();
+      ctx.ellipse(px + leanX * 0.9, shoulderY + 2, 12.5, 5.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Front leg
+      drawLeg(legA, false);
+
+      // Front arm + miniature glowing hip lantern
+      const handX = px + leanX * 0.5 - armSwing * facing + facing * 9;
+      const handY = hipY - 1 + (isStealth ? -3 : 0);
+      ctx.strokeStyle = '#1f4466';
+      ctx.lineWidth = 5.8;
+      ctx.beginPath();
+      ctx.moveTo(px + leanX * 0.8 + facing * 4, shoulderY + 3);
+      ctx.lineTo(handX, handY);
+      ctx.stroke();
+
+      // Glove
+      ctx.fillStyle = '#d7eef7';
+      ctx.beginPath();
+      ctx.arc(handX, handY, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing alchemical lantern / flask dangling from hand
+      const lx = handX + facing * 3;
+      const ly = handY + 7;
+      ctx.fillStyle = CONFIG.COLORS.brassGold;
+      ctx.fillRect(lx - 2.6, ly - 5, 5.2, 2.4);
+      const lGlow = ctx.createRadialGradient(lx, ly, 1, lx, ly, isStealth ? 9 : 15);
+      lGlow.addColorStop(0, '#ffffff');
+      lGlow.addColorStop(0.4, isStealth ? '#62e8e0' : '#72e4ff');
+      lGlow.addColorStop(1, 'rgba(114, 228, 255, 0)');
+      ctx.fillStyle = lGlow;
+      ctx.beginPath();
+      ctx.arc(lx, ly, isStealth ? 9 : 15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hooded head
+      const hx = px + leanX * 1.15;
+      ctx.beginPath();
+      ctx.arc(hx, headY, 10.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#142f4a';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(182, 236, 255, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Dark inner hood shadow & glowing alchemist eyes/visor
+      ctx.fillStyle = '#071322';
+      ctx.beginPath();
+      ctx.arc(hx + facing * 3.2, headY + 0.5, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isStealth ? '#62e8e0' : isRun ? '#ffd68c' : '#aef4ff';
+      ctx.beginPath();
+      ctx.arc(hx + facing * 5.6, headY - 0.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
     _drawEssence(ctx, essence, horizonY, t) {
       ctx.save();
 
@@ -1669,6 +1937,7 @@
         debugOverlay: document.getElementById('debug-overlay'),
         hudState: document.getElementById('hud-state'),
         hudTime: document.getElementById('hud-time'),
+        hudStance: document.getElementById('hud-stance'),
         muteLabel: document.getElementById('mute-label'),
         btnStart: document.getElementById('btn-start'),
         btnResume: document.getElementById('btn-resume'),
@@ -1684,6 +1953,8 @@
         dbgDpr: document.getElementById('dbg-dpr'),
         dbgState: document.getElementById('dbg-state'),
         dbgPos: document.getElementById('dbg-pos'),
+        dbgStance: document.getElementById('dbg-stance'),
+        dbgVel: document.getElementById('dbg-vel'),
         dbgCam: document.getElementById('dbg-cam'),
         dbgSnow: document.getElementById('dbg-snow'),
         dbgBolt: document.getElementById('dbg-bolt'),
@@ -1821,6 +2092,24 @@
           y: 0,
           targetX: 0,
           targetY: 0,
+        },
+        player: {
+          x: this.renderer.width * 0.28,
+          y: this.renderer.height * 0.84,
+          vx: 0,
+          vy: 0,
+          radius: CONFIG.PLAYER_RADIUS,
+          facing: 1,
+          lean: 0,
+          crouch: 0,
+          stance: 'IDLE',
+          stealthToggle: false,
+          animPhase: 0,
+          breathTimer: 1.2,
+          stepTimer: 0,
+          footsteps: [],
+          breathPuffs: [],
+          collisionHit: false,
         },
         essence: {
           x: this.renderer.width * 0.5,
@@ -2029,6 +2318,9 @@
           this.startGame();
         }
       } else if (this.state === GameState.PLAYING) {
+        if (this.input.wasPressed('KeyC')) {
+          this.world.player.stealthToggle = !this.world.player.stealthToggle;
+        }
         if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyP')) {
           this.pauseGame();
         } else if (this.input.wasPressed('KeyR')) {
@@ -2105,11 +2397,11 @@
 
       // Smooth multi-plane parallax camera
       const cam = this.world.camera;
-      if (this.state === GameState.PLAYING) {
-        const normX = this.renderer.width > 0 ? this.world.essence.x / this.renderer.width - 0.5 : 0;
-        const normY = this.renderer.height > 0 ? this.world.essence.y / this.renderer.height - 0.5 : 0;
+      if (this.state === GameState.PLAYING && this.world.player) {
+        const normX = this.renderer.width > 0 ? this.world.player.x / this.renderer.width - 0.5 : 0;
+        const normY = this.renderer.height > 0 ? this.world.player.y / this.renderer.height - 0.5 : 0;
         cam.targetX = -normX * CONFIG.PARALLAX_STRENGTH * 2;
-        cam.targetY = -normY * CONFIG.PARALLAX_STRENGTH * 0.8;
+        cam.targetY = -normY * CONFIG.PARALLAX_STRENGTH * 0.45;
       } else if (this.input.pointer.active) {
         cam.targetX = -(this.input.pointer.nx - 0.5) * CONFIG.PARALLAX_STRENGTH * 1.4;
         cam.targetY = -(this.input.pointer.ny - 0.5) * CONFIG.PARALLAX_STRENGTH * 0.6;
@@ -2120,6 +2412,169 @@
       const follow = 1 - Math.exp(-3.5 * dt);
       cam.x = lerp(cam.x, cam.targetX, follow);
       cam.y = lerp(cam.y, cam.targetY, follow);
+    }
+
+    _resolvePlayerCollisions(player, w, h) {
+      const horizonY = h * CONFIG.HORIZON_RATIO;
+      player.collisionHit = false;
+
+      // Frozen lake shoreline & viewport bounds
+      const minX = 48;
+      const maxX = Math.max(minX + 10, w - 48);
+      const minY = horizonY + 18;
+      const maxY = Math.max(minY + 10, h - 22);
+
+      if (player.x < minX) { player.x = minX; player.vx = Math.max(0, player.vx); player.collisionHit = true; }
+      if (player.x > maxX) { player.x = maxX; player.vx = Math.min(0, player.vx); player.collisionHit = true; }
+      if (player.y < minY) { player.y = minY; player.vy = Math.max(0, player.vy); player.collisionHit = true; }
+      if (player.y > maxY) { player.y = maxY; player.vy = Math.min(0, player.vy); player.collisionHit = true; }
+
+      // Central Alembic Altar dais ellipse obstacle
+      const scale = clamp(Math.min(w, h) / 720, 0.62, 1.25);
+      const daisX = w * 0.5 + this.world.camera.x * 0.72;
+      const daisY = horizonY + (h - horizonY) * 0.31;
+      const rx = 138 * scale + player.radius * 0.75;
+      const ry = 28 * scale + player.radius * 0.45;
+      const dx = (player.x - daisX) / rx;
+      const dy = (player.y - daisY) / ry;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < 1 && distSq > 0.00001) {
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const ny = dy / dist;
+        player.x = daisX + nx * rx;
+        player.y = daisY + ny * ry;
+        player.collisionHit = true;
+      }
+
+      // Lower-left & lower-right corner ice stalagmite obstacles
+      const corners = [
+        { x: w * 0.04, y: h * 0.96, r: 56 },
+        { x: w * 0.96, y: h * 0.96, r: 56 },
+      ];
+      for (let i = 0; i < corners.length; i++) {
+        const c = corners[i];
+        const cx = player.x - c.x;
+        const cy = player.y - c.y;
+        const minDist = c.r + player.radius;
+        const dSq = cx * cx + cy * cy;
+        if (dSq < minDist * minDist && dSq > 0.0001) {
+          const d = Math.sqrt(dSq);
+          player.x = c.x + (cx / d) * minDist;
+          player.y = c.y + (cy / d) * minDist;
+          player.collisionHit = true;
+        }
+      }
+    }
+
+    _updatePlayer(dt) {
+      const p = this.world.player;
+      const axis = this.input.getMoveAxis();
+      const stealthActive = p.stealthToggle || this.input.isStealthHeld();
+      const running = !stealthActive && this.input.isRunning() && (axis.x !== 0 || axis.y !== 0);
+
+      const maxSpeed = stealthActive
+        ? CONFIG.PLAYER_STEALTH_SPEED
+        : running
+          ? CONFIG.PLAYER_RUN_SPEED
+          : CONFIG.PLAYER_WALK_SPEED;
+
+      if (axis.x !== 0 || axis.y !== 0) {
+        p.vx += axis.x * CONFIG.PLAYER_ACCEL * dt;
+        p.vy += axis.y * CONFIG.PLAYER_ACCEL * dt;
+        const speed = Math.hypot(p.vx, p.vy);
+        if (speed > maxSpeed) {
+          const k = maxSpeed / speed;
+          p.vx *= k;
+          p.vy *= k;
+        }
+        if (Math.abs(axis.x) > 0.05) {
+          p.facing = axis.x > 0 ? 1 : -1;
+        }
+      } else {
+        const damp = Math.exp(-CONFIG.PLAYER_FRICTION * dt);
+        p.vx *= damp;
+        p.vy *= damp;
+        if (Math.hypot(p.vx, p.vy) < 4) {
+          p.vx = 0;
+          p.vy = 0;
+        }
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      this._resolvePlayerCollisions(p, this.renderer.width, this.renderer.height);
+
+      // Stance & smooth posture interpolation
+      const curSpeed = Math.hypot(p.vx, p.vy);
+      if (stealthActive) {
+        p.stance = 'STEALTH';
+      } else if (curSpeed > CONFIG.PLAYER_WALK_SPEED + 25) {
+        p.stance = 'RUN';
+      } else if (curSpeed > 14) {
+        p.stance = 'WALK';
+      } else {
+        p.stance = 'IDLE';
+      }
+
+      const targetCrouch = stealthActive ? 1 : 0;
+      p.crouch = lerp(p.crouch, targetCrouch, 1 - Math.exp(-10 * dt));
+
+      const targetLean = p.stance === 'RUN' ? 8 : p.stance === 'STEALTH' ? 5.5 : p.stance === 'WALK' ? 3 : 0;
+      p.lean = lerp(p.lean, targetLean, 1 - Math.exp(-9 * dt));
+
+      // Animation stride phase
+      if (curSpeed > 14) {
+        const animSpeed = p.stance === 'RUN'
+          ? CONFIG.PLAYER_RUN_ANIM_SPEED
+          : p.stance === 'STEALTH'
+            ? CONFIG.PLAYER_STEALTH_ANIM_SPEED
+            : CONFIG.PLAYER_WALK_ANIM_SPEED;
+        p.animPhase += animSpeed * dt;
+
+        // Leave frost footprints on frozen lake
+        p.stepTimer -= dt;
+        const stepInterval = p.stance === 'RUN' ? 0.2 : p.stance === 'STEALTH' ? 0.45 : 0.32;
+        if (p.stepTimer <= 0) {
+          p.stepTimer = stepInterval;
+          p.footsteps.push({
+            x: p.x + (p.facing > 0 ? -4 : 4),
+            y: p.y + 1,
+            radius: p.stance === 'RUN' ? 4.2 : 3.1,
+            life: 1,
+            stealth: stealthActive,
+          });
+          if (p.footsteps.length > 26) p.footsteps.shift();
+        }
+      }
+
+      // Fade footsteps
+      for (let i = p.footsteps.length - 1; i >= 0; i--) {
+        p.footsteps[i].life -= dt * 0.42;
+        if (p.footsteps[i].life <= 0) p.footsteps.splice(i, 1);
+      }
+
+      // Cold breath mist puffs
+      p.breathTimer -= dt;
+      if (p.breathTimer <= 0) {
+        p.breathTimer = p.stance === 'RUN' ? 0.65 : p.stance === 'STEALTH' ? 2.4 : 1.7;
+        p.breathPuffs.push({
+          x: p.x + p.facing * 9,
+          y: p.y - 54 + p.crouch * 16,
+          vx: p.facing * 14,
+          vy: -12,
+          radius: p.stance === 'STEALTH' ? 2.6 : 3.8,
+          life: 1,
+        });
+      }
+      for (let i = p.breathPuffs.length - 1; i >= 0; i--) {
+        const bp = p.breathPuffs[i];
+        bp.x += bp.vx * dt;
+        bp.y += bp.vy * dt;
+        bp.radius += dt * 4.5;
+        bp.life -= dt * 0.9;
+        if (bp.life <= 0) p.breathPuffs.splice(i, 1);
+      }
     }
 
     _updateEssence(dt) {
@@ -2157,6 +2612,7 @@
 
       if (this.state === GameState.PLAYING) {
         this.playTime += dt;
+        this._updatePlayer(dt);
         this._updateEssence(dt);
         this.tickCount += 1;
       }
@@ -2168,6 +2624,9 @@
       if (this.ui.hudTime && this.state !== GameState.TITLE) {
         this.ui.hudTime.textContent = formatTime(this.playTime);
       }
+      if (this.ui.hudStance && this.state !== GameState.TITLE && this.world.player) {
+        this.ui.hudStance.textContent = this.world.player.stance;
+      }
 
       if (this.debugVisible) {
         if (this.ui.dbgFps) this.ui.dbgFps.textContent = String(Math.round(this.fps));
@@ -2176,8 +2635,14 @@
         if (this.ui.dbgSize) this.ui.dbgSize.textContent = `${this.renderer.width}x${this.renderer.height}`;
         if (this.ui.dbgDpr) this.ui.dbgDpr.textContent = String(this.renderer.dpr);
         if (this.ui.dbgState) this.ui.dbgState.textContent = this.state;
-        if (this.ui.dbgPos) {
-          this.ui.dbgPos.textContent = `${Math.round(this.world.essence.x)}, ${Math.round(this.world.essence.y)}`;
+        if (this.ui.dbgPos && this.world.player) {
+          this.ui.dbgPos.textContent = `${Math.round(this.world.player.x)}, ${Math.round(this.world.player.y)}`;
+        }
+        if (this.ui.dbgStance && this.world.player) {
+          this.ui.dbgStance.textContent = this.world.player.stance;
+        }
+        if (this.ui.dbgVel && this.world.player) {
+          this.ui.dbgVel.textContent = `${Math.round(this.world.player.vx)}, ${Math.round(this.world.player.vy)}`;
         }
         if (this.ui.dbgCam) {
           this.ui.dbgCam.textContent = `${Math.round(this.world.camera.x)}, ${Math.round(this.world.camera.y)}`;

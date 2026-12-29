@@ -25,6 +25,10 @@
           <span class="hud-label">TIME</span>
           <span id="hud-time" class="hud-value">00:00</span>
         </div>
+        <div class="hud-badge">
+          <span class="hud-label">STANCE</span>
+          <span id="hud-stance" class="hud-value">IDLE</span>
+        </div>
       </div>
 
       <div class="hud-group hud-right">
@@ -42,9 +46,11 @@
 
     <!-- Subtle bottom control hint during active play -->
     <div id="controls-hint" class="controls-hint hidden" aria-hidden="true">
-      <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move Essence</span>
+      <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
       <span class="hint-sep">&middot;</span>
-      <span><kbd>Mouse</kbd> Guide</span>
+      <span><kbd>Shift</kbd> Run</span>
+      <span class="hint-sep">&middot;</span>
+      <span><kbd>C</kbd> / <kbd>Ctrl</kbd> Stealth</span>
       <span class="hint-sep">&middot;</span>
       <span><kbd>L</kbd> Lightning</span>
       <span class="hint-sep">&middot;</span>
@@ -62,6 +68,8 @@
       <div>DPR: <span id="dbg-dpr">1</span></div>
       <div>STATE: <span id="dbg-state">TITLE</span></div>
       <div>POS: <span id="dbg-pos">0, 0</span></div>
+      <div>STANCE: <span id="dbg-stance">IDLE</span></div>
+      <div>VEL: <span id="dbg-vel">0, 0</span></div>
       <div>CAM: <span id="dbg-cam">0, 0</span></div>
       <div>SNOW: <span id="dbg-snow">0</span></div>
       <div>BOLT: <span id="dbg-bolt">CALM</span></div>
@@ -70,7 +78,7 @@
     <!-- Title / Start Screen Overlay -->
     <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
       <div class="glass-panel">
-        <p class="eyebrow">PHASE 02 &middot; FROZEN SANCTUM</p>
+        <p class="eyebrow">PHASE 03 &middot; FROST EXPLORER</p>
         <h1 id="game-title" class="game-title">GLACIER<br>ALEMBIC</h1>
         <p class="game-subtitle">Distill light from ancient frost.</p>
         <div class="panel-actions">
