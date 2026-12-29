@@ -103,15 +103,44 @@
   const LEVEL_DEFS = Object.freeze([
     Object.freeze({
       id: 1,
-      name: 'Frozen Threshold',
-      subtitle: 'Gather 2 frost shards and distill them at the Alembic.',
-      spawn: { nx: 0.22, ny: 0.85 },
+      name: 'Frostline Approach',
+      subtitle: 'Follow the snow paths, avoid the Watcher & spotlight, gather 2 shards.',
+      spawn: { nx: 0.16, ny: 0.87 },
       lightningDelay: 7.5,
       shards: [
-        { nx: 0.30, ny: 0.78 },
-        { nx: 0.72, ny: 0.80 },
+        { nx: 0.25, ny: 0.78 },
+        { nx: 0.76, ny: 0.80 },
       ],
       pillars: [],
+      rocks: [
+        { nx: 0.24, ny: 0.89, r: 19 },
+        { nx: 0.41, ny: 0.92, r: 16 },
+        { nx: 0.63, ny: 0.89, r: 20 },
+        { nx: 0.80, ny: 0.90, r: 15 },
+      ],
+      vapourVents: [
+        { nx: 0.36, ny: 0.81, r: 34 },
+        { nx: 0.66, ny: 0.79, r: 34 },
+      ],
+      watchers: [
+        {
+          waypoints: [
+            { nx: 0.40, ny: 0.76 },
+            { nx: 0.60, ny: 0.76 },
+          ],
+          speed: 48,
+          detectRange: 72,
+        },
+      ],
+      spotlight: {
+        originNx: 0.50,
+        originNy: 0.68,
+        lengthRatio: 0.34,
+        halfAngle: 0.16,
+        minAngle: Math.PI * 0.26,
+        maxAngle: Math.PI * 0.74,
+        speed: 0.42,
+      },
     }),
     Object.freeze({
       id: 2,
@@ -823,12 +852,31 @@
       // 7. Reflective Frozen Lake & Surface Details
       this._drawFrozenLake(ctx, w, h, horizonY, world, state, t, camX, flash);
 
+      // 7b. Snow Paths winding across the frozen lake
+      if (state !== GameState.TITLE) {
+        this._drawSnowPaths(ctx, w, h, horizonY);
+      }
+
+      // 7c. Slow Rotating Spotlight Detection Cone
+      if (world.spotlight && state !== GameState.TITLE) {
+        this._drawSpotlight(ctx, w, h, world.spotlight);
+      }
+
       // 8. Drifting Frost Mist Banks
       this._drawMistBanks(ctx, w, h, horizonY, world.mistBanks, t, camX * 0.5, flash);
 
-      // 8b. Level Ice Pillars & Collectible Frost Shards
+      // 8b. Level Ice Pillars, Ice Rocks, Vapour Vents, Guardians & Collectible Frost Shards
+      if (world.levelRocks && world.levelRocks.length > 0) {
+        this._drawIceRocks(ctx, w, h, world.levelRocks, flash);
+      }
+      if (world.levelVents && world.levelVents.length > 0) {
+        this._drawVapourVents(ctx, w, h, world.levelVents, t);
+      }
       if (world.levelPillars && world.levelPillars.length > 0) {
         this._drawLevelPillars(ctx, w, h, world.levelPillars, flash);
+      }
+      if (world.levelWatchers && world.levelWatchers.length > 0) {
+        this._drawIceWatchers(ctx, w, h, world.levelWatchers, t);
       }
       if (world.levelShards && world.levelShards.length > 0) {
         this._drawLevelShards(ctx, w, h, world.levelShards, t);
@@ -1873,6 +1921,175 @@
       ctx.restore();
     }
 
+    _drawSnowPaths(ctx, w, h, horizonY) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.14, h * 0.89);
+      ctx.quadraticCurveTo(w * 0.28, h * 0.78, w * 0.50, horizonY + (h - horizonY) * 0.42);
+      ctx.quadraticCurveTo(w * 0.72, h * 0.77, w * 0.82, h * 0.84);
+      ctx.strokeStyle = 'rgba(205, 238, 255, 0.14)';
+      ctx.lineWidth = 48;
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(225, 248, 255, 0.22)';
+      ctx.lineWidth = 24;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawSpotlight(ctx, w, h, sp) {
+      const ox = sp.originNx * w;
+      const oy = sp.originNy * h;
+      const len = Math.max(w, h) * sp.lengthRatio;
+      const a1 = sp.angle - sp.halfAngle;
+      const a2 = sp.angle + sp.halfAngle;
+
+      ctx.save();
+      const grad = ctx.createRadialGradient(ox, oy, 8, ox, oy, len);
+      if (sp.alert) {
+        grad.addColorStop(0, 'rgba(255, 110, 110, 0.52)');
+        grad.addColorStop(0.65, 'rgba(255, 90, 90, 0.20)');
+        grad.addColorStop(1, 'rgba(255, 70, 70, 0)');
+      } else {
+        grad.addColorStop(0, 'rgba(255, 232, 166, 0.34)');
+        grad.addColorStop(0.55, 'rgba(130, 224, 255, 0.14)');
+        grad.addColorStop(1, 'rgba(130, 224, 255, 0)');
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.arc(ox, oy, len, a1, a2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = sp.alert ? 'rgba(255, 120, 120, 0.6)' : 'rgba(255, 230, 165, 0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawIceRocks(ctx, w, h, rocks, flash) {
+      ctx.save();
+      for (let i = 0; i < rocks.length; i++) {
+        const rk = rocks[i];
+        const rx = rk.nx * w;
+        const ry = rk.ny * h;
+        const r = rk.r;
+
+        // Shadow
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(rx, ry + r * 0.28, r * 1.15, r * 0.46, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Faceted ice rock body
+        ctx.beginPath();
+        ctx.moveTo(rx - r, ry + r * 0.2);
+        ctx.lineTo(rx - r * 0.72, ry - r * 0.62);
+        ctx.lineTo(rx + r * 0.08, ry - r * 0.92);
+        ctx.lineTo(rx + r * 0.85, ry - r * 0.42);
+        ctx.lineTo(rx + r, ry + r * 0.25);
+        ctx.closePath();
+
+        const g = ctx.createLinearGradient(rx, ry - r, rx, ry + r * 0.3);
+        g.addColorStop(0, '#c8f0ff');
+        g.addColorStop(0.5, '#3b7fa3');
+        g.addColorStop(1, '#0e2842');
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(218, 248, 255, ${(0.45 + flash * 0.3).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawVapourVents(ctx, w, h, vents, t) {
+      ctx.save();
+      for (let i = 0; i < vents.length; i++) {
+        const v = vents[i];
+        const vx = v.nx * w;
+        const vy = v.ny * h;
+
+        // Dark vent crack in ice
+        ctx.fillStyle = 'rgba(4, 22, 38, 0.7)';
+        ctx.beginPath();
+        ctx.ellipse(vx, vy, 16, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rising vapour cloud puffs
+        for (let p = 0; p < 4; p++) {
+          const prog = (t * 0.38 + p * 0.25 + i * 0.17) % 1;
+          const px = vx + Math.sin(t * 1.4 + p * 2.1 + i) * 14 * prog;
+          const py = vy - prog * 54;
+          const pr = 10 + prog * 26;
+          const a = (1 - prog) * 0.24;
+          const g = ctx.createRadialGradient(px, py, 2, px, py, pr);
+          g.addColorStop(0, `rgba(205, 242, 255, ${a.toFixed(3)})`);
+          g.addColorStop(1, 'rgba(130, 210, 245, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawIceWatchers(ctx, w, h, watchers, t) {
+      ctx.save();
+      for (let i = 0; i < watchers.length; i++) {
+        const gw = watchers[i];
+        const stunned = gw.stunTimer > 0;
+        const bob = Math.sin(t * 3 + i) * 4;
+        const gx = gw.x;
+        const gy = gw.y - 18 + bob;
+
+        // Short detection range ring on ice
+        if (!stunned) {
+          ctx.fillStyle = gw.alert ? 'rgba(255, 80, 80, 0.18)' : 'rgba(114, 228, 255, 0.08)';
+          ctx.strokeStyle = gw.alert ? 'rgba(255, 110, 110, 0.65)' : 'rgba(114, 228, 255, 0.35)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(gw.x, gw.y + 4, gw.detectRange, gw.detectRange * 0.42, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Contact shadow
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.46)';
+        ctx.beginPath();
+        ctx.ellipse(gw.x, gw.y + 4, 16, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Floating crystalline guardian body
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - 22);
+        ctx.lineTo(gx + 15, gy);
+        ctx.lineTo(gx, gy + 16);
+        ctx.lineTo(gx - 15, gy);
+        ctx.closePath();
+        const bg = ctx.createLinearGradient(gx, gy - 22, gx, gy + 16);
+        bg.addColorStop(0, stunned ? '#b0c8d8' : '#e0f8ff');
+        bg.addColorStop(0.5, stunned ? '#4a6478' : '#2e88b8');
+        bg.addColorStop(1, '#0b2238');
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.strokeStyle = stunned ? '#8fa8bc' : '#d8f6ff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Glowing sensor eye
+        ctx.fillStyle = stunned ? '#88b4cc' : gw.alert ? '#ff5555' : '#ffcf70';
+        ctx.beginPath();
+        ctx.arc(gx, gy - 2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     _drawLevelPillars(ctx, w, h, pillars, flash) {
       ctx.save();
       for (let i = 0; i < pillars.length; i++) {
@@ -2408,6 +2625,10 @@
         icePulses: [],
         levelShards: [],
         levelPillars: [],
+        levelRocks: [],
+        levelVents: [],
+        levelWatchers: [],
+        spotlight: null,
         interactBurst: 0,
         interactCount: 0,
         pulseCount: 0,
@@ -2559,6 +2780,34 @@
       this.world = this._createInitialWorld();
       this.world.levelShards = def.shards.map((s) => ({ nx: s.nx, ny: s.ny, collected: false }));
       this.world.levelPillars = def.pillars.map((p) => ({ nx: p.nx, ny: p.ny, r: p.r }));
+      this.world.levelRocks = (def.rocks || []).map((r) => ({ nx: r.nx, ny: r.ny, r: r.r }));
+      this.world.levelVents = (def.vapourVents || []).map((v) => ({ nx: v.nx, ny: v.ny, r: v.r }));
+      this.world.levelWatchers = (def.watchers || []).map((wt) => {
+        const start = wt.waypoints[0];
+        return {
+          waypoints: wt.waypoints,
+          wpIndex: 1 % wt.waypoints.length,
+          x: this.renderer.width * start.nx,
+          y: this.renderer.height * start.ny,
+          speed: wt.speed,
+          detectRange: wt.detectRange,
+          stunTimer: 0,
+          alert: false,
+        };
+      });
+      this.world.spotlight = def.spotlight
+        ? {
+            originNx: def.spotlight.originNx,
+            originNy: def.spotlight.originNy,
+            lengthRatio: def.spotlight.lengthRatio,
+            halfAngle: def.spotlight.halfAngle,
+            minAngle: def.spotlight.minAngle,
+            maxAngle: def.spotlight.maxAngle,
+            speed: def.spotlight.speed,
+            angle: (def.spotlight.minAngle + def.spotlight.maxAngle) * 0.5,
+            alert: false,
+          }
+        : null;
       this.world.lightning.nextTimer = def.lightningDelay;
       this.world.player.x = this.renderer.width * def.spawn.nx;
       this.world.player.y = this.renderer.height * def.spawn.ny;
@@ -2895,6 +3144,15 @@
         }
       }
 
+      // Level-specific ice rock obstacles
+      const rocks = this.world.levelRocks || [];
+      for (let i = 0; i < rocks.length; i++) {
+        const rk = rocks[i];
+        if (CollisionSystem.resolveCircle(player, rk.nx * w, rk.ny * h, rk.r)) {
+          hit = true;
+        }
+      }
+
       // Auto-collect frost shards on contact
       const shards = this.world.levelShards || [];
       for (let i = 0; i < shards.length; i++) {
@@ -3021,6 +3279,97 @@
       }
     }
 
+    _updateHazards(dt) {
+      const w = this.renderer.width;
+      const h = this.renderer.height;
+      const p = this.world.player;
+      const isStealth = p.stance === 'STEALTH';
+
+      // Check if player is concealed inside a vapour vent cloud
+      let inVapour = false;
+      const vents = this.world.levelVents || [];
+      for (let i = 0; i < vents.length; i++) {
+        const v = vents[i];
+        if (CollisionSystem.distance(p.x, p.y, v.nx * w, v.ny * h) <= v.r) {
+          inVapour = true;
+          break;
+        }
+      }
+
+      // Update patrolling Ice Watcher guardians
+      const watchers = this.world.levelWatchers || [];
+      for (let i = 0; i < watchers.length; i++) {
+        const gw = watchers[i];
+        gw.alert = false;
+
+        // Check if active Ice Pulse stuns this guardian
+        for (let k = 0; k < this.world.icePulses.length; k++) {
+          const ip = this.world.icePulses[k];
+          if (CollisionSystem.distance(gw.x, gw.y, ip.x, ip.y) <= ip.radius + 14 && gw.stunTimer <= 0) {
+            gw.stunTimer = 2.6;
+            this.showToast('WATCHER STUNNED', 1.2);
+          }
+        }
+
+        if (gw.stunTimer > 0) {
+          gw.stunTimer = Math.max(0, gw.stunTimer - dt);
+          continue;
+        }
+
+        // Slow patrol movement between waypoints
+        const target = gw.waypoints[gw.wpIndex];
+        const tx = target.nx * w;
+        const ty = target.ny * h;
+        const dx = tx - gw.x;
+        const dy = ty - gw.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 6) {
+          gw.wpIndex = (gw.wpIndex + 1) % gw.waypoints.length;
+        } else {
+          gw.x += (dx / dist) * gw.speed * dt;
+          gw.y += (dy / dist) * gw.speed * dt;
+        }
+
+        // Short detection range (reduced in stealth / hidden in vapour)
+        const effRange = inVapour ? gw.detectRange * 0.35 : isStealth ? gw.detectRange * 0.62 : gw.detectRange;
+        if (CollisionSystem.distance(p.x, p.y, gw.x, gw.y) <= effRange) {
+          gw.alert = true;
+          this.audio.playChime(196, 0.35, 0.07);
+          this.showToast('DETECTED BY WATCHER', 1.5);
+          this.setState(GameState.GAME_OVER);
+          return;
+        }
+      }
+
+      // Update slow rotating spotlight cone
+      const sp = this.world.spotlight;
+      if (sp) {
+        const mid = (sp.minAngle + sp.maxAngle) * 0.5;
+        const amp = (sp.maxAngle - sp.minAngle) * 0.5;
+        sp.angle = mid + Math.sin(this.world.elapsed * sp.speed) * amp;
+        sp.alert = false;
+
+        if (!inVapour && !isStealth) {
+          const ox = sp.originNx * w;
+          const oy = sp.originNy * h;
+          const len = Math.max(w, h) * sp.lengthRatio;
+          const dx = p.x - ox;
+          const dy = p.y - oy;
+          const d = Math.hypot(dx, dy);
+          if (d <= len && d > 20) {
+            const pa = Math.atan2(dy, dx);
+            const diff = Math.abs(Math.atan2(Math.sin(pa - sp.angle), Math.cos(pa - sp.angle)));
+            if (diff <= sp.halfAngle) {
+              sp.alert = true;
+              this.audio.playChime(220, 0.35, 0.07);
+              this.showToast('CAUGHT IN SPOTLIGHT', 1.5);
+              this.setState(GameState.GAME_OVER);
+            }
+          }
+        }
+      }
+    }
+
     _updateEssence(dt) {
       const essence = this.world.essence;
       const axis = this.input.getMoveAxis();
@@ -3057,6 +3406,7 @@
       if (this.state === GameState.PLAYING) {
         this.playTime += dt;
         this._updatePlayer(dt);
+        this._updateHazards(dt);
         this._updateEssence(dt);
         this.tickCount += 1;
       }
